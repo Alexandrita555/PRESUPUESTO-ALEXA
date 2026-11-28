@@ -195,7 +195,7 @@ const CATS=[
  {id:'regalos',n:'Regalos',e:'🎁'},{id:'formacion',n:'Formación y trabajo',e:'📚'},{id:'suscripciones',n:'Suscripciones',e:'📱'},
  {id:'carlos',n:'Pagos por Carlos',e:'🤝'},{id:'imprevistos',n:'Imprevistos',e:'⚡'},{id:'otros',n:'Otros',e:'•'}];
 const INGRESOS=['Sueldo','Prima','Transferencia de Carlos','Venta','Otro'];
-const VERSION='3.7 web · 21 nov 2026';
+const VERSION='3.8 web · 28 nov 2026';
 async function forzarActualizacion(){toast('Actualizando…');try{const rg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(rg)await rg.update();
   const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)));}catch(e){}location.replace(location.pathname+'?v='+Date.now());}
 function revisarVersion(){if(!navigator.onLine||location.protocol!=='https:')return;fetch('./index.html?v='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']*)'/);
@@ -237,7 +237,7 @@ const S={mode:null,db:null,uid:null,cfg:null,month:null,mk:keyOf(today()),view:'
 const emptyCfg=()=>({cupos:[],topes:{},fijos:[],metas:[]});
 const normCfg=c=>{c=c||emptyCfg();c.cupos=c.cupos||[];c.topes=c.topes||{};c.fijos=c.fijos||[];
   if(!c.metas){c.metas=c.fondo?[{id:'fondo',nombre:c.fondo.nombre,meta:c.fondo.meta,saldo:c.fondo.saldo}]:[];}
-  delete c.fondo;c.rec=c.rec||[];c.prestamos=c.prestamos||[];c.planB=c.planB||[];c.deudasP=c.deudasP||[];return c};
+  delete c.fondo;c.rec=c.rec||[];c.prestamos=c.prestamos||[];c.planB=c.planB||[];c.deudasP=c.deudasP||[];c.compromisos=c.compromisos||[];return c};
 const metaById=id=>S.cfg.metas.find(m=>m.id===(id||'fondo'))||S.cfg.metas[0];
 const esUSD=m=>!!(m&&m.moneda==='USD');
 const diasEntre=(a,b)=>Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/864e5);
@@ -338,7 +338,7 @@ function vInicio(){
   const carry=(S.carry&&S.carry.mk===S.mk)?S.carry.v:0, dispT=T.disp+carry, mPrev=mkLabel(addMonths(S.mk,-1));
   const ant=(cfg.anticipos||{})[S.mk]||{};
   const pagF=f=>(T.fijosPag[f.id]||0)+(ant[f.id]||0);
-  const fijosMes=cfg.fijos.filter(f=>!f.desde||S.mk>=f.desde);
+  const fijosMes=cfg.fijos.filter(f=>(!f.desde||S.mk>=f.desde)&&(!f.hasta||S.mk<=f.hasta));
   const pend=fijosMes.reduce((a,f)=>a+Math.max(0,montoMes(f,S.mk)-pagF(f)),0);
   const recs=(cfg.rec||[]).slice(0,8);
   if(S.mode==='local'&&!cfg.cupos.length&&!cfg.metas.length&&!(S.month.items||[]).length)
@@ -435,6 +435,7 @@ function vInicio(){
   if(S.mode==='local') h+=`<p class="note">Tus datos se guardan solo en este celular. Descarga un respaldo cada semana desde la pestaña Plan.</p>`;
   main.innerHTML=h;
   main.querySelectorAll('[data-fpay]').forEach(b=>b.onclick=()=>{const f=cfg.fijos.find(f=>f.id===b.dataset.fpay);if(!f)return;
+    {const ci=(cfg.compromisos||[]).findIndex(c=>c.fijoId===f.id);if(ci>=0&&compEstado(cfg.compromisos[ci]).prox){sheetCompPago(ci);return}}
     const rest=Math.max(0,montoMes(f,S.mk)-pagF(f));
     if(f.cupoId){draft={t:'pago',cupoId:f.cupoId,fijoId:f.id,monto:rest,fecha:defFecha()};sheetMov('pago');}
     else{draft={t:'gasto',cat:f.cat,medio:'efectivo',fijoId:f.id,nota:f.nombre,monto:rest,fecha:defFecha()};sheetMov('gasto');}});
@@ -468,6 +469,7 @@ function vCupos(){
       <button class="btn ghost" data-edit="${i}">Editar</button></div></div>`;});
   h+=`</div><div style="margin-top:14px"><button class="btn block" id="addCupo">+ Agregar tarjeta o crédito</button></div>
     <p class="note">Congelar no bloquea la tarjeta en el banco: hace que la app te frene con un aviso cada vez que intentes registrar una compra con ella.</p>`;
+  h+=compHTML();
   h+=planHTML();
   main.innerHTML=h;
   planWire();
@@ -476,6 +478,9 @@ function vCupos(){
   main.querySelectorAll('[data-frz]').forEach(b=>b.onclick=()=>toggleFreeze(+b.dataset.frz));
   main.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>sheetCupo(+b.dataset.edit));
   document.getElementById('addCupo').onclick=()=>sheetCupo(-1);
+  main.querySelectorAll('[data-cpay]').forEach(b=>b.onclick=()=>sheetCompPago(+b.dataset.cpay));
+  main.querySelectorAll('[data-cver]').forEach(b=>b.onclick=()=>sheetCompCuotas(+b.dataset.cver));
+  main.querySelectorAll('[data-cdoc]').forEach(b=>b.onclick=()=>sheetCompDocs(+b.dataset.cdoc));
 }
 function toggleFreeze(i){
   const c=S.cfg.cupos[i];
@@ -581,7 +586,8 @@ async function allMonths(){const out={};
   else{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith('mipres:m-'))out[k.slice(7)]=LS.get(k.slice(7));}}
   return out;}
 async function exportBackup(){
-  const data=JSON.stringify({app:'mi-presupuesto',version:VERSION,fecha:today(),config:S.cfg,meses:await allMonths()});
+  let sop={};try{sop=await SOP.all()}catch(e){}
+  const data=JSON.stringify({app:'mi-presupuesto',version:VERSION,fecha:today(),config:S.cfg,meses:await allMonths(),soportes:sop});
   const name='respaldo-presupuesto-'+today()+'.json';
   if(S.downloads){try{await S.downloads.save({filename:name,data});}catch(e){}}
   else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);}
@@ -592,6 +598,7 @@ function importBackup(file){const rd=new FileReader();rd.onload=()=>{let b;try{b
   const n=Object.keys(b.meses||{}).length;
   confirmSheet('¿Recuperar este respaldo?',[`Es del ${esc(b.fecha||'')} y trae ${n} meses. Reemplaza lo que tienes ahora en la app.`],'Recuperar',()=>{
     S.cfg=normCfg(b.config);persist('config',S.cfg);Object.entries(b.meses||{}).forEach(([k,v])=>{if(/^m-\d{4}-\d{2}$/.test(k))persist(k,v);});
+    Object.entries(b.soportes||{}).forEach(([k,v])=>{if(v&&v.data)SOP.set(k,v).catch(()=>{});});
     S.month=(b.meses||{})[S.mk]||{items:[]};render();toast('Respaldo recuperado.');});};rd.readAsText(file);}
 
 function descMov(x){if(x.t==='ingreso')return x.concepto||'Ingreso';if(x.t==='recibido'||x.t==='devuelto'){const dd=S.cfg.deudasP.find(k=>k.id===x.deudaId);return (x.t==='recibido'?'Me prestó ':'Le devolví a ')+(dd?dd.persona:'')}if(x.t==='prestamo'||x.t==='abono'){const pr=S.cfg.prestamos.find(k=>k.id===x.prestamoId);return (x.t==='prestamo'?'Préstamo a ':'Abono de ')+(pr?pr.persona:'')}if(x.t==='pago'){const c=S.cfg.cupos.find(c=>c.id===x.cupoId);return 'Pago a '+(c?c.nombre:(x.nota||'deuda'))}
@@ -613,9 +620,13 @@ async function importMovs(b){
   const an=[];Object.entries(b.anticipos||{}).forEach(([mk,o])=>{if(!/^m-\d{4}-\d{2}$/.test(mk))return;Object.entries(o||{}).forEach(([id,v])=>{if(fjById(id)&&v>=0&&((((S.cfg.anticipos||{})[mk]||{})[id])||0)!==v)an.push([mk,id,v]);});});
   const upl=['cuotas','tasas'].some(k=>Object.entries(ap[k]||{}).some(([i,v])=>((P0[k]||{})[i])!==v));
   const um=(b.actualizarMetas||[]).filter(u=>u&&u.id&&S.cfg.metas.some(k=>k.id===u.id)&&Object.keys(u).some(k=>metaById(u.id)[k]!==u[k]));
+  const ncm=(b.compromisos||[]).filter(x=>x&&x.id&&x.nombre&&x.total>0).map(x=>{const old=compById(x.id);return Object.assign({},x,{pagos:Object.assign({},x.pagos||{},(old&&old.pagos)||{})});})
+    .filter(x=>JSON.stringify(x)!==JSON.stringify(compById(x.id)||null));
+  let sopK=[];try{sopK=await SOP.keys()||[]}catch(e){}
+  const nsp=Object.entries(b.soportes||{}).filter(([k,v])=>v&&v.data&&!sopK.includes(k));
   const nuevos=[];
   for(const x of its){const m=await readMonth(keyOf(x.fecha));if(!(m.items||[]).some(i=>i.id===x.id))nuevos.push(x);}
-  const total=nuevos.length+nc.length+nm.length+um.length+np.length+rc.length+tp.length+pb.length+uc.length+uf.length+(upl?1:0)+an.length+nd.length;
+  const total=nuevos.length+nc.length+nm.length+um.length+np.length+rc.length+tp.length+pb.length+uc.length+uf.length+(upl?1:0)+an.length+nd.length+ncm.length+nsp.length;
   if(!total){toast('Estos cambios ya estaban en la app.');return}
   const lines=nc.map(c=>`Nueva tarjeta: <strong>${esc(c.nombre)}</strong> · cupo ${fmt(c.cupo)}${c.congelado?' · ❄ congelada':''}`)
     .concat(nm.map(m=>`Nueva opción de ahorro: <strong>${esc(m.nombre)}</strong> · tienes ${fmt(m.saldo||0)}`))
@@ -627,6 +638,8 @@ async function importMovs(b){
     .concat(rc.map(({r,it})=>`${it.fecha.slice(8)}/${it.fecha.slice(5,7)} · ${esc(it.nota||catById(it.cat).n)} · ${fmt(it.monto)} → pasa a <strong>${catById(r.cat||it.cat).n}</strong>`))
     .concat(tp.map(([k,v])=>`Tope mensual de <strong>${catById(k).n}</strong>: ${fmt(v)}`))
     .concat(nd.map(x=>`Yo debo: <strong>${esc(x.persona)}</strong>${x.nota?' ('+esc(x.nota)+')':''} · ${fmt(x.monto-(x.pagado||0))}${x.devolver?' · devolver antes del '+fCorta(x.devolver):''}`))
+    .concat(ncm.map(x=>`Plan de pagos: <strong>${esc(x.nombre)}</strong> · ${fmt(x.total)} en ${(x.cuotas||[]).length} pagos`))
+    .concat(nsp.map(([k,v])=>`Soporte: <strong>${esc(v.titulo||v.name||k)}</strong>`))
     .concat(pb.map(f=>`Plan B: <strong>${esc(f.nombre)}</strong>${f.costo?' · '+esc(f.costo):''}`))
     .concat(np.map(x=>`Préstamo a <strong>${esc(x.persona)}</strong>${x.nota?' ('+esc(x.nota)+')':''} · ${esc(x.cuando||x.fecha||'')} · ${fmt(x.monto)}`))
     .concat(nuevos.map(x=>`${x.fecha.slice(8)}/${x.fecha.slice(5,7)} · ${esc(descMov(x)+(x.prestamoId&&!S.cfg.prestamos.some(k=>k.id===x.prestamoId)?((np.find(k=>k.id===x.prestamoId)||{}).persona||''):''))} · <strong>${fmt(x.monto)}</strong>`));
@@ -643,14 +656,101 @@ async function importMovs(b){
        if(mk===S.mk)S.month=m;persist(mk,m);}}
     if(np.length)persist('config',S.cfg);
     if(nc.length||nm.length||um.length)persist('config',S.cfg);
+    if(ncm.length){ncm.forEach(x=>{const i=S.cfg.compromisos.findIndex(k=>k.id===x.id);if(i>=0)S.cfg.compromisos[i]=x;else S.cfg.compromisos.push(x);});persist('config',S.cfg);}
+    for(const [k,v] of nsp){try{await SOP.set(k,v)}catch(e){toast('No se pudo guardar un soporte en el teléfono.')}}
     for(const x of nuevos){const y=Object.assign({},x);delete y.hist;await addItem(y);}
     uc.forEach(u=>{const c=cuById(u.id);Object.assign(c,u);recordSerie(c);});
-    uf.forEach(u=>{const f=fjById(u.id);const h=Object.assign({},f.hist||{'m-0000-00':f.monto});h[u.mes]=u.monto;f.hist=h;f.monto=h[Object.keys(h).sort().pop()];});
+    uf.forEach(u=>{const f=fjById(u.id);if(u.hasta)f.hasta=u.hasta;const h=Object.assign({},f.hist||{'m-0000-00':f.monto});h[u.mes]=u.monto;f.hist=h;f.monto=h[Object.keys(h).sort().pop()];});
     if(upl){const P=Object.assign({},P0);['cuotas','tasas'].forEach(k=>{P[k]=Object.assign({},P0[k]||{},ap[k]||{});});S.cfg.plan=P;}
     an.forEach(([mk,id,v])=>{S.cfg.anticipos=S.cfg.anticipos||{};S.cfg.anticipos[mk]=Object.assign({},S.cfg.anticipos[mk]||{},{[id]:v});});
     if(uc.length||uf.length||upl||an.length){S.carry=null;persist('config',S.cfg);}
     render();toast(total+' cambios agregados.');});
 }
+
+/* ---------- soportes (archivos guardados en el teléfono) ---------- */
+const SOP={_db:null,open(){if(!this._db)this._db=new Promise((ok,ko)=>{const r=indexedDB.open('mipres-soportes',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error);});return this._db},
+  async tx(mode,fn){const db=await this.open();return new Promise((ok,ko)=>{const t=db.transaction('f',mode);const r=fn(t.objectStore('f'));t.oncomplete=()=>ok(r&&r.result);t.onerror=()=>ko(t.error);});},
+  get(k){return this.tx('readonly',s=>s.get(k))},set(k,v){return this.tx('readwrite',s=>s.put(v,k))},del(k){return this.tx('readwrite',s=>s.delete(k))},
+  keys(){return this.tx('readonly',s=>s.getAllKeys())},async all(){const o={};for(const k of (await this.keys()||[]))o[k]=await this.get(k);return o}};
+try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
+function leerArchivo(file){return new Promise((ok,ko)=>{
+  if(/^image\//.test(file.type)){const img=new Image(),u=URL.createObjectURL(file);img.onload=()=>{const sc=Math.min(1,1600/Math.max(img.width,img.height)),cv=document.createElement('canvas');
+      cv.width=Math.round(img.width*sc);cv.height=Math.round(img.height*sc);cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);URL.revokeObjectURL(u);
+      ok({name:file.name,type:'image/jpeg',data:cv.toDataURL('image/jpeg',.82),fecha:today()});};img.onerror=()=>{URL.revokeObjectURL(u);ko(new Error('img'))};img.src=u;return}
+  if(file.size>8e6){ko(new Error('grande'));return}
+  const rd=new FileReader();rd.onload=()=>ok({name:file.name,type:file.type||'application/pdf',data:rd.result,fecha:today()});rd.onerror=()=>ko(rd.error);rd.readAsDataURL(file);});}
+function elegirArchivo(cb){const inp=document.createElement('input');inp.type='file';inp.accept='image/*,application/pdf';inp.style.display='none';document.body.appendChild(inp);
+  inp.onchange=()=>{const f=inp.files&&inp.files[0];inp.remove();if(f)cb(f);};inp.click();}
+async function guardarSoporte(k,file,titulo){try{const v=await leerArchivo(file);v.titulo=titulo||'';await SOP.set(k,v);toast('Soporte guardado.');return true}
+  catch(e){toast(e&&e.message==='grande'?'El archivo pesa más de 8 MB. Usa una foto o un PDF más liviano.':'No se pudo guardar el soporte. Inténtalo de nuevo.');return false}}
+async function verSoporte(k,titulo,back){let v=null;try{v=await SOP.get(k)}catch(e){}
+  if(!v){toast('No encontré ese soporte en este teléfono.');return}
+  const img=/^image\//.test(v.type);
+  openSheet(`<h3>${esc(titulo)}</h3><p class="small muted" style="margin-top:0">${esc(v.name||'')}${v.fecha?' · subido el '+fCorta(v.fecha):''}</p>
+    ${img?`<img src="${v.data}" alt="Soporte de ${esc(titulo)}" style="width:100%;border-radius:12px;border:1px solid var(--line)">`:`<div class="card small">Es un PDF. Ábrelo para verlo completo.</div>`}
+    <div class="actions"><button class="btn primary" id="sAbr">${img?'Abrir en grande':'Abrir PDF'}</button><button class="btn" id="sCam">Cambiar</button><button class="btn ghost" id="sDel">Quitar</button>${back?'<button class="btn ghost" id="sBk">Volver</button>':''}</div>`,()=>{
+    document.getElementById('sAbr').onclick=async()=>{try{const bl=await (await fetch(v.data)).blob();const u=URL.createObjectURL(bl);const w=window.open(u,'_blank');if(!w)location.href=u;setTimeout(()=>URL.revokeObjectURL(u),60000);}catch(e){toast('No se pudo abrir el archivo.')}};
+    document.getElementById('sCam').onclick=()=>elegirArchivo(async f=>{if(await guardarSoporte(k,f,titulo))verSoporte(k,titulo,back);});
+    document.getElementById('sDel').onclick=()=>confirmSheet('¿Quitar este soporte?',['Se borra solo el archivo, no el pago.'],'Quitar',async()=>{try{await SOP.del(k)}catch(e){}toast('Soporte quitado.');if(back)back();});
+    if(back)document.getElementById('sBk').onclick=back;});}
+
+/* ---------- compromisos a largo plazo (cuota inicial, etc.) ---------- */
+const compById=id=>(S.cfg.compromisos||[]).find(c=>c.id===id);
+const mDiff=(a,b)=>{const [y1,m1]=a.slice(2).split('-').map(Number),[y2,m2]=b.slice(2).split('-').map(Number);return (y2-y1)*12+(m2-m1)};
+function compEstado(c){const pg=c.pagos||{},cu=c.cuotas||[],num=cu.filter(q=>!/^S/.test(q.n));let pag=0;cu.forEach(q=>{if(pg[q.n])pag+=pg[q.n].monto||q.monto;});
+  const base=(num[0]||{}).monto||0;
+  return {pag,falta:Math.max(0,c.total-pag),p:c.total?pag/c.total:0,prox:cu.find(q=>!pg[q.n]),hechas:num.filter(q=>pg[q.n]).length,nCuotas:num.length,
+    fin:cu.length?cu[cu.length-1].fecha:null,grande:base?cu.find(q=>!pg[q.n]&&q.monto>=3*base):null};}
+function compLink(x){if(x.t!=='gasto'&&x.t!=='pago')return false;let c=x.compId?compById(x.compId):null;
+  if(!c&&x.fijoId)c=(S.cfg.compromisos||[]).find(k=>k.fijoId===x.fijoId);if(!c)return false;c.pagos=c.pagos||{};
+  let n=x.compN;if(!n||c.pagos[n]){const q=(c.cuotas||[]).find(q=>!c.pagos[q.n]);if(!q)return false;n=q.n;}
+  x.compId=c.id;x.compN=n;c.pagos[n]={fecha:x.fechaPago||x.fecha,monto:x.monto,movId:x.id};return true;}
+function compHTML(){const L=S.cfg.compromisos||[];if(!L.length)return '';
+  let h=`<section class="block"><h2>Compromisos a largo plazo</h2><div class="list">`;
+  L.forEach((c,i)=>{const e=compEstado(c);
+    h+=`<div class="card"><div class="row"><span class="name">${esc(c.nombre)}</span><span class="badge ok">${Math.round(e.p*100)}% pagado</span></div>
+      ${c.entidad?`<div class="small muted">${esc(c.entidad)}</div>`:''}
+      ${bar(e.p,'')}
+      <div class="row small"><span>Pagado <b>${fmt(e.pag)}</b> de ${fmt(c.total)}</span><span class="muted">${e.hechas} de ${e.nCuotas} cuotas</span></div>
+      <div class="small muted" style="margin-top:4px">Te falta ${fmt(e.falta)}${e.fin?' · termina el '+fCorta(e.fin):''}</div>
+      ${e.prox?`<div class="small" style="margin-top:8px">Próximo pago: <b>${esc(e.prox.nombre)}</b>, ${fmt(e.prox.monto)}, vence el ${fCorta(e.prox.fecha)}</div>`:`<div class="small" style="margin-top:8px"><b>Terminaste de pagarlo.</b></div>`}
+      ${e.grande?(()=>{const m=Math.max(1,mDiff(keyOf(today()),keyOf(e.grande.fecha)));return `<div class="alert warn"><p>La <strong>${esc(e.grande.nombre.toLowerCase())}</strong> es de <strong>${fmt(e.grande.monto)}</strong> y vence el ${fCorta(e.grande.fecha)}. Para tenerla lista, aparta unos <strong>${fmt(Math.ceil(e.grande.monto/m/1000)*1000)}</strong> al mes durante ${m} meses.</p></div>`})():''}
+      ${c.despues?`<p class="small muted" style="margin-top:8px">${esc(c.despues)}</p>`:''}
+      <div class="actions">${e.prox?`<button class="btn primary" data-cpay="${i}">Registrar pago</button>`:''}<button class="btn" data-cver="${i}">Cuotas y soportes</button><button class="btn ghost" data-cdoc="${i}">Documentos</button></div></div>`;});
+  return h+`</div></section>`;}
+async function sheetCompCuotas(i){const c=S.cfg.compromisos[i];if(!c)return;const pg=c.pagos||{},e=compEstado(c);let ks=[];try{ks=await SOP.keys()||[]}catch(e){}
+  const back=()=>sheetCompCuotas(i);
+  openSheet(`<h3>${esc(c.nombre)}</h3><p class="small muted" style="margin-top:0">${e.hechas} de ${e.nCuotas} cuotas pagadas. Cada pago puede llevar su soporte (foto o PDF del comprobante).</p>
+    <div class="card" style="padding:2px 12px">${(c.cuotas||[]).map(q=>{const p=pg[q.n],k=c.id+':'+q.n,tiene=ks.includes(k),esProx=e.prox&&e.prox.n===q.n;
+      return `<div class="item"><div class="grow"><div>${p?'✓ ':''}${esc(q.nombre)} · ${fmt(p?p.monto:q.monto)}</div><div class="small muted">${p?'Pagada el '+fCorta(p.fecha):'Vence el '+fCorta(q.fecha)}${p?(tiene?' · 📎 con soporte':' · sin soporte'):''}</div></div>
+      ${p?`<button class="btn ${tiene?'ghost':''}" style="min-height:36px;padding:6px 10px" data-sop="${esc(q.n)}">${tiene?'Ver soporte':'Subir soporte'}</button>`:esProx?`<button class="btn primary" style="min-height:36px;padding:6px 10px" id="qPay">Registrar pago</button>`:`<span class="small muted">Pendiente</span>`}</div>`;}).join('')}</div>`,()=>{
+    sb.querySelectorAll('[data-sop]').forEach(b=>b.onclick=()=>{const q=c.cuotas.find(q=>q.n===b.dataset.sop),k=c.id+':'+q.n,t=q.nombre+' · '+c.nombre;
+      if(ks.includes(k))verSoporte(k,t,back);else elegirArchivo(async f=>{await guardarSoporte(k,f,t);back();});});
+    const qp=document.getElementById('qPay');if(qp)qp.onclick=()=>sheetCompPago(i);});}
+function sheetCompPago(i){const c=S.cfg.compromisos[i];if(!c)return;const q=compEstado(c).prox;if(!q){toast('Ya pagaste todas las cuotas.');return}
+  let file=null;
+  openSheet(`<h3>Pagar ${esc(q.nombre.toLowerCase())}</h3><p class="small muted" style="margin-top:0">${esc(c.nombre)} · vence el ${fCorta(q.fecha)}. El pago se descuenta de tu presupuesto de ${mkLabel(S.mk)}.</p>
+    <label class="f" for="cpM">Valor pagado</label><input class="t money" id="cpM" inputmode="numeric" value="${q.monto.toLocaleString('es-CO')}">
+    <label class="f" for="cpF">Fecha del pago</label><input class="t" type="date" id="cpF" value="${today()}">
+    <label class="f">Soporte del pago (opcional)</label><button class="btn block" id="cpS">📎 Adjuntar foto o PDF</button><div class="small muted" id="cpSn" style="margin-top:6px"></div>
+    <div class="actions"><button class="btn primary" id="cpOk" style="flex:1">Guardar pago</button><button class="btn ghost" id="cpNo">Cancelar</button></div>`,()=>{
+    moneyInput(document.getElementById('cpM'));
+    document.getElementById('cpS').onclick=()=>elegirArchivo(f=>{file=f;document.getElementById('cpSn').textContent='Adjunto: '+f.name;});
+    document.getElementById('cpNo').onclick=closeSheet;
+    document.getElementById('cpOk').onclick=async()=>{const m=parseMoney(document.getElementById('cpM').value),fp=document.getElementById('cpF').value||today();
+      if(!(m>0)){toast('Escribe el valor que pagaste.');return}
+      const x={id:uid8(),t:'gasto',cat:c.cat||'vivienda',medio:'efectivo',fijoId:c.fijoId,monto:m,fecha:keyOf(fp)===S.mk?fp:defFecha(),fechaPago:fp,nota:q.nombre+' · '+c.nombre,compId:c.id,compN:q.n,ts:Date.now()};
+      closeSheet();await addItem(x);
+      if(file)await guardarSoporte(c.id+':'+q.n,file,q.nombre+' · '+c.nombre);
+      toast(q.nombre+' registrada.');render();};});}
+async function sheetCompDocs(i){const c=S.cfg.compromisos[i];if(!c)return;let ks=[];try{ks=await SOP.keys()||[]}catch(e){}
+  const pre=c.id+':doc:',docs=ks.filter(k=>k.startsWith(pre));const vals={};for(const k of docs){try{vals[k]=await SOP.get(k)}catch(e){}}
+  const back=()=>sheetCompDocs(i);
+  openSheet(`<h3>Documentos · ${esc(c.nombre)}</h3><p class="small muted" style="margin-top:0">Plan de pagos, promesa de compraventa y otros papeles del compromiso. Quedan guardados en este teléfono.</p>
+    <div class="card" style="padding:2px 12px">${docs.length?docs.map(k=>{const v=vals[k]||{};return `<div class="item"><div class="grow"><div>${esc(v.titulo||v.name||'Documento')}</div><div class="small muted">${esc(v.name||'')}</div></div><button class="btn ghost" style="min-height:36px;padding:6px 10px" data-dk="${esc(k)}">Ver</button></div>`}).join(''):'<div class="empty">Aún no hay documentos.</div>'}</div>
+    <div style="margin-top:10px"><button class="btn block" id="dAdd">+ Agregar documento</button></div>`,()=>{
+    sb.querySelectorAll('[data-dk]').forEach(b=>b.onclick=()=>{const v=vals[b.dataset.dk]||{};verSoporte(b.dataset.dk,v.titulo||v.name||'Documento',back);});
+    document.getElementById('dAdd').onclick=()=>elegirArchivo(async f=>{const t=f.name.replace(/\.[^.]+$/,'');await guardarSoporte(pre+uid8(),f,t);back();});});}
 
 /* ---------- plan de deudas ---------- */
 function recordSerie(c){const d=today();c.serie=(c.serie||[]).slice(-399);const last=c.serie[c.serie.length-1];
@@ -773,6 +873,7 @@ async function vGraf(){
 
 /* ---------- movimientos ---------- */
 async function addItem(x){
+  const cmpCh=compLink(x);
   const key=keyOf(x.fecha); const m=await readMonth(key); m.items=m.items||[]; m.items.push(x);
   if(key===S.mk) S.month=m; persist(key,m);
   let cfgChanged=false;
@@ -784,11 +885,12 @@ async function addItem(x){
   if(x.t==='devuelto'){const dd=S.cfg.deudasP.find(k=>k.id===x.deudaId);if(dd){dd.pagado=(dd.pagado||0)+x.monto;cfgChanged=true}}
   if(x.t==='gasto'){S.cfg.lastMedio=x.medio;const k=r=>r.cat+'|'+(r.nota||'')+'|'+r.monto+'|'+r.medio;
     S.cfg.rec=[{cat:x.cat,medio:x.medio,monto:x.monto,nota:x.nota||'',tipo:x.tipo||''}].concat((S.cfg.rec||[]).filter(r=>k(r)!==k(x))).slice(0,8);cfgChanged=true}
-  if(cfgChanged) persist('config',S.cfg);
+  if(cfgChanged||cmpCh) persist('config',S.cfg);
   render();
 }
 function delItem(x){
   S.month.items=S.month.items.filter(i=>i.id!==x.id); persist(S.mk,S.month);
+  if(x.compId){const c=compById(x.compId);if(c&&c.pagos&&c.pagos[x.compN]&&c.pagos[x.compN].movId===x.id){delete c.pagos[x.compN];persist('config',S.cfg);}}
   if(x.hist){toast('Movimiento borrado.');render();return}
   if(x.t==='abono'){const pr=S.cfg.prestamos.find(k=>k.id===x.prestamoId);if(pr){pr.pagado=Math.max(0,(pr.pagado||0)-x.monto);persist('config',S.cfg)}}
   if(x.t==='devuelto'){const dd=S.cfg.deudasP.find(k=>k.id===x.deudaId);if(dd){dd.pagado=Math.max(0,(dd.pagado||0)-x.monto);persist('config',S.cfg)}}
