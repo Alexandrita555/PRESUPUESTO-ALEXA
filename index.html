@@ -195,7 +195,7 @@ const CATS=[
  {id:'regalos',n:'Regalos',e:'🎁'},{id:'formacion',n:'Formación y trabajo',e:'📚'},{id:'suscripciones',n:'Suscripciones',e:'📱'},
  {id:'carlos',n:'Pagos por Carlos',e:'🤝'},{id:'imprevistos',n:'Imprevistos',e:'⚡'},{id:'otros',n:'Otros',e:'•'}];
 const INGRESOS=['Sueldo','Prima','Transferencia de Carlos','Venta','Otro'];
-const VERSION='3.8 web · 28 nov 2026';
+const VERSION='3.9 web · 28 nov 2026';
 async function forzarActualizacion(){toast('Actualizando…');try{const rg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(rg)await rg.update();
   const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)));}catch(e){}location.replace(location.pathname+'?v='+Date.now());}
 function revisarVersion(){if(!navigator.onLine||location.protocol!=='https:')return;fetch('./index.html?v='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']*)'/);
@@ -626,7 +626,8 @@ async function importMovs(b){
   const nsp=Object.entries(b.soportes||{}).filter(([k,v])=>v&&v.data&&!sopK.includes(k));
   const nuevos=[];
   for(const x of its){const m=await readMonth(keyOf(x.fecha));if(!(m.items||[]).some(i=>i.id===x.id))nuevos.push(x);}
-  const total=nuevos.length+nc.length+nm.length+um.length+np.length+rc.length+tp.length+pb.length+uc.length+uf.length+(upl?1:0)+an.length+nd.length+ncm.length+nsp.length;
+  const rl=its.filter(x=>x.compId&&x.compN&&!nuevos.includes(x)).filter(x=>{const c=ncm.find(k=>k.id===x.compId)||compById(x.compId);return c&&!(c.pagos||{})[x.compN];});
+  const total=nuevos.length+nc.length+nm.length+um.length+np.length+rc.length+tp.length+pb.length+uc.length+uf.length+(upl?1:0)+an.length+nd.length+ncm.length+nsp.length+rl.length;
   if(!total){toast('Estos cambios ya estaban en la app.');return}
   const lines=nc.map(c=>`Nueva tarjeta: <strong>${esc(c.nombre)}</strong> · cupo ${fmt(c.cupo)}${c.congelado?' · ❄ congelada':''}`)
     .concat(nm.map(m=>`Nueva opción de ahorro: <strong>${esc(m.nombre)}</strong> · tienes ${fmt(m.saldo||0)}`))
@@ -639,6 +640,7 @@ async function importMovs(b){
     .concat(tp.map(([k,v])=>`Tope mensual de <strong>${catById(k).n}</strong>: ${fmt(v)}`))
     .concat(nd.map(x=>`Yo debo: <strong>${esc(x.persona)}</strong>${x.nota?' ('+esc(x.nota)+')':''} · ${fmt(x.monto-(x.pagado||0))}${x.devolver?' · devolver antes del '+fCorta(x.devolver):''}`))
     .concat(ncm.map(x=>`Plan de pagos: <strong>${esc(x.nombre)}</strong> · ${fmt(x.total)} en ${(x.cuotas||[]).length} pagos`))
+    .concat(rl.map(x=>`${esc(x.nota||'Cuota')} · ${fmt(x.monto)} → queda como <strong>pagada</strong>`))
     .concat(nsp.map(([k,v])=>`Soporte: <strong>${esc(v.titulo||v.name||k)}</strong>`))
     .concat(pb.map(f=>`Plan B: <strong>${esc(f.nombre)}</strong>${f.costo?' · '+esc(f.costo):''}`))
     .concat(np.map(x=>`Préstamo a <strong>${esc(x.persona)}</strong>${x.nota?' ('+esc(x.nota)+')':''} · ${esc(x.cuando||x.fecha||'')} · ${fmt(x.monto)}`))
@@ -657,6 +659,7 @@ async function importMovs(b){
     if(np.length)persist('config',S.cfg);
     if(nc.length||nm.length||um.length)persist('config',S.cfg);
     if(ncm.length){ncm.forEach(x=>{const i=S.cfg.compromisos.findIndex(k=>k.id===x.id);if(i>=0)S.cfg.compromisos[i]=x;else S.cfg.compromisos.push(x);});persist('config',S.cfg);}
+    if(rl.length){rl.forEach(x=>{const c=compById(x.compId);if(c){c.pagos=c.pagos||{};c.pagos[x.compN]={fecha:x.fechaPago||x.fecha,monto:x.monto,movId:x.id};}});persist('config',S.cfg);}
     for(const [k,v] of nsp){try{await SOP.set(k,v)}catch(e){toast('No se pudo guardar un soporte en el teléfono.')}}
     for(const x of nuevos){const y=Object.assign({},x);delete y.hist;await addItem(y);}
     uc.forEach(u=>{const c=cuById(u.id);Object.assign(c,u);recordSerie(c);});
