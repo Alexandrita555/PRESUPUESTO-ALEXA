@@ -195,7 +195,7 @@ const CATS=[
  {id:'regalos',n:'Regalos',e:'🎁'},{id:'formacion',n:'Formación y trabajo',e:'📚'},{id:'suscripciones',n:'Suscripciones',e:'📱'},
  {id:'carlos',n:'Pagos por Carlos',e:'🤝'},{id:'imprevistos',n:'Imprevistos',e:'⚡'},{id:'otros',n:'Otros',e:'•'}];
 const INGRESOS=['Sueldo','Prima','Transferencia de Carlos','Venta','Otro'];
-const VERSION='3.9 web · 28 nov 2026';
+const VERSION='3.10 web · 28 nov 2026';
 async function forzarActualizacion(){toast('Actualizando…');try{const rg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(rg)await rg.update();
   const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)));}catch(e){}location.replace(location.pathname+'?v='+Date.now());}
 function revisarVersion(){if(!navigator.onLine||location.protocol!=='https:')return;fetch('./index.html?v='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']*)'/);
@@ -893,7 +893,11 @@ async function addItem(x){
 }
 function delItem(x){
   S.month.items=S.month.items.filter(i=>i.id!==x.id); persist(S.mk,S.month);
-  if(x.compId){const c=compById(x.compId);if(c&&c.pagos&&c.pagos[x.compN]&&c.pagos[x.compN].movId===x.id){delete c.pagos[x.compN];persist('config',S.cfg);}}
+  {const c=x.compId?compById(x.compId):(x.fijoId?(S.cfg.compromisos||[]).find(k=>k.fijoId===x.fijoId):null);
+   if(c&&c.pagos){const n=Object.keys(c.pagos).find(k=>c.pagos[k].movId===x.id);
+     if(n){const usados=Object.values(c.pagos).map(v=>v.movId);const otro=S.month.items.find(i=>i.id!==x.id&&(i.fijoId===c.fijoId||i.compId===c.id)&&!usados.includes(i.id));
+       if(otro){c.pagos[n]={fecha:otro.fechaPago||otro.fecha,monto:otro.monto,movId:otro.id};otro.compId=c.id;otro.compN=n;persist(S.mk,S.month);}else delete c.pagos[n];
+       persist('config',S.cfg);}}}
   if(x.hist){toast('Movimiento borrado.');render();return}
   if(x.t==='abono'){const pr=S.cfg.prestamos.find(k=>k.id===x.prestamoId);if(pr){pr.pagado=Math.max(0,(pr.pagado||0)-x.monto);persist('config',S.cfg)}}
   if(x.t==='devuelto'){const dd=S.cfg.deudasP.find(k=>k.id===x.deudaId);if(dd){dd.pagado=Math.max(0,(dd.pagado||0)-x.monto);persist('config',S.cfg)}}
