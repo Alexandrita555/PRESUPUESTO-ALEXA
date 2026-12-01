@@ -195,7 +195,7 @@ const CATS=[
  {id:'regalos',n:'Regalos',e:'🎁'},{id:'formacion',n:'Formación y trabajo',e:'📚'},{id:'suscripciones',n:'Suscripciones',e:'📱'},
  {id:'carlos',n:'Pagos por Carlos',e:'🤝'},{id:'imprevistos',n:'Imprevistos',e:'⚡'},{id:'otros',n:'Otros',e:'•'}];
 const INGRESOS=['Sueldo','Prima','Transferencia de Carlos','Venta','Otro'];
-const VERSION='3.10 web · 28 nov 2026';
+const VERSION='3.11 web · 1 dic 2026';
 async function forzarActualizacion(){toast('Actualizando…');try{const rg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(rg)await rg.update();
   const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)));}catch(e){}location.replace(location.pathname+'?v='+Date.now());}
 function revisarVersion(){if(!navigator.onLine||location.protocol!=='https:')return;fetch('./index.html?v='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']*)'/);
@@ -379,12 +379,14 @@ function vInicio(){
       <div class="actions"><button class="btn primary" data-mah="${esc(m.id)}">Ahorrar</button><button class="btn" data-msa="${esc(m.id)}">Sacar</button></div></div>`;});
     h+=`</div></section>`;}
   // yo debo
-  {const dp=cfg.deudasP.filter(x=>x.monto-(x.pagado||0)>0);
-   if(dp.length){const tot=dp.reduce((a,x)=>a+x.monto-(x.pagado||0),0);
+  {const dp=cfg.deudasP.filter(x=>x.monto-(x.pagado||0)>0),dok=cfg.deudasP.filter(x=>x.monto-(x.pagado||0)<=0);
+   if(dp.length||dok.length){const tot=dp.reduce((a,x)=>a+x.monto-(x.pagado||0),0);
      h+=`<section class="block"><h2>Yo debo</h2><div class="card"><div class="row"><span>Total por devolver</span><b class="num">${fmt(tot)}</b></div>`;
      dp.forEach(x=>{const r=x.monto-(x.pagado||0),d=x.devolver?diasEntre(today(),x.devolver):null;
        h+=`<div class="item"><div class="grow"><div><b>${esc(x.persona)}</b>${x.nota?' · '+esc(x.nota):''}</div><div class="small muted">${x.fecha?fCorta(x.fecha):''} · te prestó ${fmt(x.monto)}${x.devolver?` · devolver ${d<0?'desde el':'el'} ${fCorta(x.devolver)}`:''}</div>${x.pagado?bar(x.pagado/x.monto,''):''}</div>
          <div style="text-align:right"><div class="amt">${fmt(r)}</div><button class="btn" style="margin-top:4px;min-height:36px;padding:6px 10px" data-devol="${esc(x.id)}">Devolver</button></div></div>`;});
+     dok.forEach(x=>{h+=`<div class="item"><div class="grow"><div><b>${esc(x.persona)}</b>${x.nota?' · '+esc(x.nota):''}</div><div class="small muted">Te prestó ${fmt(x.monto)} · ya se lo devolviste todo</div>${bar(1,'')}</div>
+         <div style="text-align:right"><span class="paid">✓ Pagado</span></div></div>`;});
      h+=`</div></section>`;}}
   // me deben
   {const ps=cfg.prestamos, pend=ps.filter(x=>x.monto-(x.pagado||0)>0), totP=pend.reduce((a,x)=>a+x.monto-(x.pagado||0),0);
