@@ -195,7 +195,7 @@ const CATS=[
  {id:'regalos',n:'Regalos',e:'🎁'},{id:'formacion',n:'Formación y trabajo',e:'📚'},{id:'suscripciones',n:'Suscripciones',e:'📱'},
  {id:'carlos',n:'Pagos por Carlos',e:'🤝'},{id:'imprevistos',n:'Imprevistos',e:'⚡'},{id:'otros',n:'Otros',e:'•'}];
 const INGRESOS=['Sueldo','Prima','Transferencia de Carlos','Venta','Otro'];
-const VERSION='3.12 web · 18 dic 2026';
+const VERSION='3.13 web · 18 dic 2026';
 async function forzarActualizacion(){toast('Actualizando…');try{const rg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(rg)await rg.update();
   const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)));}catch(e){}location.replace(location.pathname+'?v='+Date.now());}
 function revisarVersion(){if(!navigator.onLine||location.protocol!=='https:')return;fetch('./index.html?v='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']*)'/);
@@ -379,7 +379,7 @@ function vInicio(){
       <div class="actions"><button class="btn primary" data-mah="${esc(m.id)}">Ahorrar</button><button class="btn" data-msa="${esc(m.id)}">Sacar</button></div></div>`;});
     h+=`</div></section>`;}
   // yo debo
-  {const dp=cfg.deudasP.filter(x=>x.monto-(x.pagado||0)>0),dok=cfg.deudasP.filter(x=>x.monto-(x.pagado||0)<=0);
+  {const dp=cfg.deudasP.filter(x=>x.monto-(x.pagado||0)>0),dok=cfg.deudasP.filter(x=>x.monto-(x.pagado||0)<=0&&((S.month&&S.month.items)||[]).some(m=>m.t==='devuelto'&&m.deudaId===x.id));
    if(dp.length||dok.length){const tot=dp.reduce((a,x)=>a+x.monto-(x.pagado||0),0);
      h+=`<section class="block"><h2>Yo debo</h2><div class="card"><div class="row"><span>Total por devolver</span><b class="num">${fmt(tot)}</b></div>`;
      dp.forEach(x=>{const r=x.monto-(x.pagado||0),d=x.devolver?diasEntre(today(),x.devolver):null;
