@@ -195,7 +195,7 @@ const CATS=[
  {id:'regalos',n:'Regalos',e:'🎁'},{id:'formacion',n:'Formación y trabajo',e:'📚'},{id:'suscripciones',n:'Suscripciones',e:'📱'},
  {id:'carlos',n:'Pagos por Carlos',e:'🤝'},{id:'imprevistos',n:'Imprevistos',e:'⚡'},{id:'otros',n:'Otros',e:'•'}];
 const INGRESOS=['Sueldo','Prima','Transferencia de Carlos','Venta','Otro'];
-const VERSION='3.11 web · 1 dic 2026';
+const VERSION='3.12 web · 18 dic 2026';
 async function forzarActualizacion(){toast('Actualizando…');try{const rg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(rg)await rg.update();
   const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)));}catch(e){}location.replace(location.pathname+'?v='+Date.now());}
 function revisarVersion(){if(!navigator.onLine||location.protocol!=='https:')return;fetch('./index.html?v='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']*)'/);
@@ -732,19 +732,24 @@ async function sheetCompCuotas(i){const c=S.cfg.compromisos[i];if(!c)return;cons
     sb.querySelectorAll('[data-sop]').forEach(b=>b.onclick=()=>{const q=c.cuotas.find(q=>q.n===b.dataset.sop),k=c.id+':'+q.n,t=q.nombre+' · '+c.nombre;
       if(ks.includes(k))verSoporte(k,t,back);else elegirArchivo(async f=>{await guardarSoporte(k,f,t);back();});});
     const qp=document.getElementById('qPay');if(qp)qp.onclick=()=>sheetCompPago(i);});}
+function fuenteChipsHTML(id,sel,excl){const Tm=totals(S.month);
+  return `<label class="f">¿Con qué plata?</label><div class="chips" id="${id}"><button class="chip" data-f="sueldo" aria-pressed="${sel==='sueldo'}">Sueldo</button>`+
+    Tm.extras.filter(x=>x.id!==excl).map(x=>`<button class="chip" data-f="ing:${esc(x.id)}" aria-pressed="${sel==='ing:'+x.id}">${esc(x.concepto)} · quedan ${fmt(Math.max(0,x.monto-(Tm.usoFuente['ing:'+x.id]||0)))}</button>`).join('')+`</div>`;}
+function bindFuente(id,set){sb.querySelectorAll('#'+id+' .chip').forEach(b=>b.onclick=()=>{set(b.dataset.f);sb.querySelectorAll('#'+id+' .chip').forEach(o=>o.setAttribute('aria-pressed',o===b));});}
 function sheetCompPago(i){const c=S.cfg.compromisos[i];if(!c)return;const q=compEstado(c).prox;if(!q){toast('Ya pagaste todas las cuotas.');return}
-  let file=null;
+  let file=null,fu='sueldo';
   openSheet(`<h3>Pagar ${esc(q.nombre.toLowerCase())}</h3><p class="small muted" style="margin-top:0">${esc(c.nombre)} · vence el ${fCorta(q.fecha)}. El pago se descuenta de tu presupuesto de ${mkLabel(S.mk)}.</p>
     <label class="f" for="cpM">Valor pagado</label><input class="t money" id="cpM" inputmode="numeric" value="${q.monto.toLocaleString('es-CO')}">
     <label class="f" for="cpF">Fecha del pago</label><input class="t" type="date" id="cpF" value="${today()}">
+    ${fuenteChipsHTML('cpFu',fu)}
     <label class="f">Soporte del pago (opcional)</label><button class="btn block" id="cpS">📎 Adjuntar foto o PDF</button><div class="small muted" id="cpSn" style="margin-top:6px"></div>
     <div class="actions"><button class="btn primary" id="cpOk" style="flex:1">Guardar pago</button><button class="btn ghost" id="cpNo">Cancelar</button></div>`,()=>{
-    moneyInput(document.getElementById('cpM'));
+    moneyInput(document.getElementById('cpM'));bindFuente('cpFu',v=>{fu=v;});
     document.getElementById('cpS').onclick=()=>elegirArchivo(f=>{file=f;document.getElementById('cpSn').textContent='Adjunto: '+f.name;});
     document.getElementById('cpNo').onclick=closeSheet;
     document.getElementById('cpOk').onclick=async()=>{const m=parseMoney(document.getElementById('cpM').value),fp=document.getElementById('cpF').value||today();
       if(!(m>0)){toast('Escribe el valor que pagaste.');return}
-      const x={id:uid8(),t:'gasto',cat:c.cat||'vivienda',medio:'efectivo',fijoId:c.fijoId,monto:m,fecha:keyOf(fp)===S.mk?fp:defFecha(),fechaPago:fp,nota:q.nombre+' · '+c.nombre,compId:c.id,compN:q.n,ts:Date.now()};
+      const x={id:uid8(),t:'gasto',cat:c.cat||'vivienda',medio:'efectivo',fijoId:c.fijoId,monto:m,fecha:keyOf(fp)===S.mk?fp:defFecha(),fechaPago:fp,nota:q.nombre+' · '+c.nombre,compId:c.id,compN:q.n,ts:Date.now()};if(fu!=='sueldo')x.fuente=fu;
       closeSheet();await addItem(x);
       if(file)await guardarSoporte(c.id+':'+q.n,file,q.nombre+' · '+c.nombre);
       toast(q.nombre+' registrada.');render();};});}
@@ -1014,15 +1019,17 @@ function checkAndSave(x){
   finish();
 }
 function sheetEditMov(id){
-  const it=S.month.items.find(i=>i.id===id);if(!it)return;let cat=it.cat,tipo=it.tipo||'';
+  const it=S.month.items.find(i=>i.id===id);if(!it)return;let cat=it.cat,tipo=it.tipo||'',fu=it.fuente||'sueldo';const conFu=it.t!=='ingreso'&&!String(fu).startsWith('meta:');
   openSheet(`<h3>Editar gasto</h3><p class="small muted" style="margin-top:0">${fmt(it.monto)} · ${it.fecha.slice(8)}/${it.fecha.slice(5,7)}. Para cambiar el monto o el medio de pago, bórralo y regístralo de nuevo.</p>
     <label class="f">Categoría</label><div class="chips" id="eCats">${CATS.map(c=>`<button class="chip" data-c="${c.id}" aria-pressed="${cat===c.id}">${c.e} ${c.n}</button>`).join('')}</div>
     <label class="f">Tipo de gasto</label><div class="chips" id="eTipo">${TIPOS.map(t=>`<button class="chip" data-tp="${t.id}" aria-pressed="${tipo===t.id}">${t.n}</button>`).join('')}</div>
     <label class="f" for="eNota">Nota</label><input class="t" id="eNota" value="${esc(it.nota||'')}">
+    ${conFu?fuenteChipsHTML('eFu',fu,it.id):''}
     <div style="margin-top:14px"><button class="btn primary block" id="eSave">Guardar cambios</button></div>`,()=>{
     sb.querySelectorAll('#eCats .chip').forEach(b=>b.onclick=()=>{cat=b.dataset.c;sb.querySelectorAll('#eCats .chip').forEach(o=>o.setAttribute('aria-pressed',o===b));});
     sb.querySelectorAll('#eTipo .chip').forEach(b=>b.onclick=()=>{tipo=b.dataset.tp;sb.querySelectorAll('#eTipo .chip').forEach(o=>o.setAttribute('aria-pressed',o===b));});
-    document.getElementById('eSave').onclick=()=>{it.cat=cat;if(tipo)it.tipo=tipo;it.nota=document.getElementById('eNota').value.trim().slice(0,80);
+    if(conFu)bindFuente('eFu',v=>{fu=v;});
+    document.getElementById('eSave').onclick=()=>{it.cat=cat;if(conFu){if(fu==='sueldo')delete it.fuente;else it.fuente=fu;}if(tipo)it.tipo=tipo;it.nota=document.getElementById('eNota').value.trim().slice(0,80);
       persist(S.mk,S.month);closeSheet();render();toast('Gasto actualizado.');};
   });
 }
