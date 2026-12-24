@@ -195,7 +195,7 @@ const CATS=[
  {id:'regalos',n:'Regalos',e:'🎁'},{id:'formacion',n:'Formación y trabajo',e:'📚'},{id:'suscripciones',n:'Suscripciones',e:'📱'},
  {id:'carlos',n:'Pagos por Carlos',e:'🤝'},{id:'imprevistos',n:'Imprevistos',e:'⚡'},{id:'otros',n:'Otros',e:'•'}];
 const INGRESOS=['Sueldo','Prima','Transferencia de Carlos','Venta','Otro'];
-const VERSION='3.14 web · 24 dic 2026';
+const VERSION='3.15 web · 24 dic 2026';
 async function forzarActualizacion(){toast('Actualizando…');try{const rg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(rg)await rg.update();
   const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)));}catch(e){}location.replace(location.pathname+'?v='+Date.now());}
 function revisarVersion(){if(!navigator.onLine||location.protocol!=='https:')return;fetch('./index.html?v='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']*)'/);
@@ -418,7 +418,7 @@ function vInicio(){
   if(T.tarjeta>0) al.push(['warn',`Este mes ya sumaste <strong>${fmt(T.tarjeta)}</strong> en compras con tarjeta o crédito. Eso es deuda nueva.`]);
   CATS.forEach(c=>{const tope=cfg.topes[c.id];const g=T.porCat[c.id]||0;if(tope>0&&g>tope)al.push(['danger',`Te pasaste del tope de <strong>${c.n.toLowerCase()}</strong> por ${fmt(g-tope)}.`]);
     else if(tope>0&&g>=tope*.8)al.push(['warn',`Vas en el ${Math.round(g/tope*100)}% del tope de <strong>${c.n.toLowerCase()}</strong>. Te quedan ${fmt(tope-g)}.`]);});
-  cfg.cupos.forEach(c=>{const s=cupoState(c);if(s.cls==='danger')al.push(['danger',`<strong>${esc(c.nombre)}</strong> está al ${Math.round(s.p*100)}% del cupo. No la uses hasta bajarla.`]);});
+  cfg.cupos.forEach(c=>{const s=cupoState(c);if(s.cls==='danger'&&!c.prestamo)al.push(['danger',`<strong>${esc(c.nombre)}</strong> está al ${Math.round(s.p*100)}% del cupo. No la uses hasta bajarla.`]);});
   if(al.length) h+=al.map(a=>`<div class="alert ${a[0]}"><p>${a[1]}</p></div>`).join('');
   // topes
   const conTope=CATS.filter(c=>cfg.topes[c.id]>0);
@@ -462,17 +462,17 @@ function vCupos(){
   if(!cfg.cupos.length) h+=`<div class="card empty">Aún no tienes cupos. Agrega tus tarjetas y créditos para que la app te avise antes de usarlos.</div>`;
   cfg.cupos.forEach((c,i)=>{const s=cupoState(c);
     h+=`<div class="card cupo ${c.congelado?'frozen':''}"><div class="row"><span class="name">${esc(c.nombre)}</span>
-      ${c.congelado?'<span class="badge ice">❄ Congelado</span>':`<span class="badge ${s.cls}">${s.txt}</span>`}</div>
+      ${c.congelado?'<span class="badge ice">❄ Congelado</span>':c.prestamo?`<span class="badge ${c.consumo>0?'warn':'ok'}">${c.consumo>0?'Préstamo':'Pagado'}</span>`:`<span class="badge ${s.cls}">${s.txt}</span>`}</div>
       ${c.uso?`<div class="small muted">Uso: ${esc(c.uso)}</div>`:''}
-      ${bar(s.p,s.cls==='ok'?'':s.cls)}
+      ${bar(s.p,s.cls==='ok'||c.prestamo?'':s.cls)}
       <div class="row small"><span>Debes <b>${fmt(c.consumo)}</b> de ${fmt(c.cupo)}</span><span class="muted">${Math.round(s.p*100)}%</span></div>
-      <div class="small muted" style="margin-top:4px">Disponible: ${fmt(c.cupo-c.consumo)}</div>
+      ${c.prestamo?'':`<div class="small muted" style="margin-top:4px">Disponible: ${fmt(c.cupo-c.consumo)}</div>`}
       ${c.topeMes>0?(()=>{const u=totals(S.month).porCupo[c.id]||0;return `<div class="small" style="margin-top:8px;position:relative;z-index:1">Compras este mes: <b>${fmt(u)}</b> de tu tope de ${fmt(c.topeMes)}</div>${bar(u/c.topeMes,u>c.topeMes?'danger':u>=c.topeMes*.8?'warn':'')}`})():''}
       ${minHTML(c)}
       ${(c.serie&&c.serie.length)?`<div style="position:relative;z-index:1;margin-top:12px"><div class="small"><b>Tu progreso</b> · <span class="muted">${progTxt(c)}</span></div><div class="chartbox" style="height:170px"><canvas id="cc-${i}" aria-label="Progreso de la deuda en ${esc(c.nombre)}"></canvas></div></div>`:''}
       ${c.congelado?`<div class="alert ice" style="position:relative;z-index:1"><p>${faltaMeta(c)>0?`Para descongelarla, baja la deuda al ${Math.round(metaOf(c)*100)}% del cupo: te faltan <strong>${fmt(faltaMeta(c))}</strong> por pagar.`:`Ya bajaste del ${Math.round(metaOf(c)*100)}%. Puedes descongelarla si la necesitas.`}</p></div>`:''}
       <div class="actions"><button class="btn primary" data-pay="${i}">Registrar pago</button>
-      <button class="btn ${c.congelado?'':'ice'}" data-frz="${i}">${c.congelado?'Descongelar':'❄ Congelar'}</button>
+      ${c.prestamo?'':`<button class="btn ${c.congelado?'':'ice'}" data-frz="${i}">${c.congelado?'Descongelar':'❄ Congelar'}</button>`}
       <button class="btn ghost" data-edit="${i}">Editar</button></div></div>`;});
   h+=`</div><div style="margin-top:14px"><button class="btn block" id="addCupo">+ Agregar tarjeta o crédito</button></div>
     <p class="note">Congelar no bloquea la tarjeta en el banco: hace que la app te frene con un aviso cada vez que intentes registrar una compra con ella.</p>`;
@@ -505,7 +505,7 @@ function vTopes(){
   if(!cfg.metas.length) h+=`<div class="empty">Aún no tienes metas.</div>`;
   cfg.metas.forEach((m,i)=>{h+=`<div class="item"><div class="grow"><div>${esc(m.nombre)}</div><div class="small muted">${esUSD(m)?fmtUSD(m.usd)+(m.metaUSD>0?' de '+fmtUSD(m.metaUSD):'')+' · ≈ '+fmt(usdEnPesos(m)):(m.meta>0?fmt(m.saldo)+' de '+fmt(m.meta):'Tienes '+fmt(m.saldo)+' · sin meta')}${m.vence?' · vence '+fCorta(m.vence):''}</div></div><button class="btn ghost" data-medit="${i}">Editar</button></div>`;});
   h+=`</div><div style="margin-top:10px"><button class="btn block" id="addMeta">+ Nueva meta</button></div></section>`;
-  {const libres=cfg.cupos.filter(c=>c.cupo-c.consumo>0&&(c.consumo===0||c.pagoTotal)&&!/addi|sistecr/i.test(c.nombre)).sort((a,b)=>(b.pagoTotal?1:0)-(a.pagoTotal?1:0)||(b.cupo-b.consumo)-(a.cupo-a.consumo));
+  {const libres=cfg.cupos.filter(c=>!c.prestamo&&c.cupo-c.consumo>0&&(c.consumo===0||c.pagoTotal)&&!/addi|sistecr/i.test(c.nombre)).sort((a,b)=>(b.pagoTotal?1:0)-(a.pagoTotal?1:0)||(b.cupo-b.consumo)-(a.cupo-a.consumo));
    h+=`<section class="block"><h2>Plan B: si me falta plata</h2><p class="small muted" style="margin:-4px 0 10px">No es plata tuya: no suma a tu disponible. Úsalo en este orden, de lo más barato a lo más caro.</p><div class="card">`;
    let n=0;
    cfg.planB.forEach((f,i)=>{n++;h+=`<div class="item"><div class="grow"><div><b>${n}. ${esc(f.nombre)}</b></div><div class="small muted">${esc(f.costo||'')}${f.monto?' · hasta '+fmt(f.monto):''}${f.nota?' · '+esc(f.nota):''}</div></div>
@@ -559,7 +559,7 @@ function vHist(){
   it.forEach(x=>{let tit,sub,cls='';
     if(x.t==='ingreso'){tit=esc(x.concepto||'Ingreso');sub='Ingreso';cls='in'}
     else if(x.t==='pago'){const c=S.cfg.cupos.find(c=>c.id===x.cupoId);tit='Pago a '+esc(c?c.nombre:(x.nota||'deuda'));sub='Pago de deuda'}
-    else if(x.t==='recibido'||x.t==='devuelto'){const dd=S.cfg.deudasP.find(k=>k.id===x.deudaId);tit=(x.t==='recibido'?'Me prestó ':'Le devolví a ')+esc(dd?dd.persona:'');sub=x.t==='recibido'?'Préstamo recibido':'Devolución';cls=x.t==='recibido'?'in':''}
+    else if(x.t==='recibido'||x.t==='devuelto'){const dd=S.cfg.deudasP.find(k=>k.id===x.deudaId)||deCupo(x);tit=(x.t==='recibido'?'Me prestó ':'Le devolví a ')+esc(dd?dd.persona:'');sub=x.t==='recibido'?'Préstamo recibido':'Devolución';cls=x.t==='recibido'?'in':''}
     else if(x.t==='prestamo'||x.t==='abono'){const pr=S.cfg.prestamos.find(k=>k.id===x.prestamoId);tit=(x.t==='prestamo'?'Préstamo a ':'Abono de ')+esc(pr?pr.persona:'');sub=x.t==='prestamo'?'Préstamo':'Te devolvieron';cls=x.t==='abono'?'in':''}
     else if(x.t==='ahorro'){const mt=metaById(x.metaId);tit=(x.dir==='retiro'?'Sacado de ':'Ahorro para ')+esc(mt?mt.nombre:'la meta');sub='Ahorro';cls=x.dir==='retiro'?'in':''}
     else{const c=catById(x.cat);tit=c.e+' '+(x.nota?esc(x.nota):c.n)+(x.tipo?`<span class="tag ${x.tipo}">${TIPOS.find(t=>t.id===x.tipo).n}</span>`:'');const cu=S.cfg.cupos.find(k=>k.id===x.medio);sub=c.n+' · '+(cu?esc(cu.nombre):'Efectivo o débito')}
@@ -608,7 +608,8 @@ function importBackup(file){const rd=new FileReader();rd.onload=()=>{let b;try{b
     Object.entries(b.soportes||{}).forEach(([k,v])=>{if(v&&v.data)SOP.set(k,v).catch(()=>{});});
     S.month=(b.meses||{})[S.mk]||{items:[]};render();toast('Respaldo recuperado.');});};rd.readAsText(file);}
 
-function descMov(x){if(x.t==='ingreso')return x.concepto||'Ingreso';if(x.t==='recibido'||x.t==='devuelto'){const dd=S.cfg.deudasP.find(k=>k.id===x.deudaId);return (x.t==='recibido'?'Me prestó ':'Le devolví a ')+(dd?dd.persona:'')}if(x.t==='prestamo'||x.t==='abono'){const pr=S.cfg.prestamos.find(k=>k.id===x.prestamoId);return (x.t==='prestamo'?'Préstamo a ':'Abono de ')+(pr?pr.persona:'')}if(x.t==='pago'){const c=S.cfg.cupos.find(c=>c.id===x.cupoId);return 'Pago a '+(c?c.nombre:(x.nota||'deuda'))}
+function deCupo(x){const c=x.cupoId&&S.cfg.cupos.find(k=>k.id===x.cupoId);return c?{persona:c.nombre}:(x.nota?{persona:x.nota}:null)}
+function descMov(x){if(x.t==='ingreso')return x.concepto||'Ingreso';if(x.t==='recibido'||x.t==='devuelto'){const dd=S.cfg.deudasP.find(k=>k.id===x.deudaId)||deCupo(x);return (x.t==='recibido'?'Me prestó ':'Le devolví a ')+(dd?dd.persona:'')}if(x.t==='prestamo'||x.t==='abono'){const pr=S.cfg.prestamos.find(k=>k.id===x.prestamoId);return (x.t==='prestamo'?'Préstamo a ':'Abono de ')+(pr?pr.persona:'')}if(x.t==='pago'){const c=S.cfg.cupos.find(c=>c.id===x.cupoId);return 'Pago a '+(c?c.nombre:(x.nota||'deuda'))}
   if(x.t==='ahorro'){const m=metaById(x.metaId);return (x.dir==='retiro'?'Sacado de ':'Ahorro para ')+(m?m.nombre:'meta')}return catById(x.cat).n+(x.nota?' · '+x.nota:'')}
 async function importMovs(b){
   const its=(b.items||[]).filter(x=>x&&x.id&&['gasto','ingreso','pago','ahorro','prestamo','abono','recibido','devuelto'].includes(x.t)&&x.monto>0&&/^\d{4}-\d{2}-\d{2}$/.test(x.fecha||''));
@@ -620,6 +621,7 @@ async function importMovs(b){
   const nd=(b.nuevasDeudas||[]).filter(x=>x&&x.id&&x.persona&&x.monto>0&&!S.cfg.deudasP.some(k=>k.id===x.id));
   const np=(b.nuevosPrestamos||[]).filter(x=>x&&x.id&&x.persona&&x.monto>0&&!S.cfg.prestamos.some(k=>k.id===x.id));
   const nm=(b.nuevasMetas||[]).filter(m=>m&&m.id&&m.nombre&&!S.cfg.metas.some(k=>k.id===m.id));
+  const nf=(b.nuevosFijos||[]).filter(f=>f&&f.id&&f.nombre&&f.monto>0&&!S.cfg.fijos.some(k=>k.id===f.id));
   const cuById=id=>S.cfg.cupos.find(c=>c.id===id), fjById=id=>S.cfg.fijos.find(c=>c.id===id);
   const uc=(b.actualizarCupos||[]).filter(u=>u&&u.id&&cuById(u.id)&&Object.keys(u).some(k=>k!=='id'&&cuById(u.id)[k]!==u[k]));
   const uf=(b.actualizarFijos||[]).filter(u=>u&&u.id&&/^m-\d{4}-\d{2}$/.test(u.mes||'')&&u.monto>0&&fjById(u.id)&&montoMes(fjById(u.id),u.mes)!==u.monto);
@@ -634,9 +636,10 @@ async function importMovs(b){
   const nuevos=[];
   for(const x of its){const m=await readMonth(keyOf(x.fecha));if(!(m.items||[]).some(i=>i.id===x.id))nuevos.push(x);}
   const rl=its.filter(x=>x.compId&&x.compN&&!nuevos.includes(x)).filter(x=>{const c=ncm.find(k=>k.id===x.compId)||compById(x.compId);return c&&!(c.pagos||{})[x.compN];});
-  const total=nuevos.length+nc.length+nm.length+um.length+np.length+rc.length+tp.length+pb.length+uc.length+uf.length+(upl?1:0)+an.length+nd.length+ncm.length+nsp.length+rl.length;
+  const total=nuevos.length+nf.length+nc.length+nm.length+um.length+np.length+rc.length+tp.length+pb.length+uc.length+uf.length+(upl?1:0)+an.length+nd.length+ncm.length+nsp.length+rl.length;
   if(!total){toast('Estos cambios ya estaban en la app.');return}
-  const lines=nc.map(c=>`Nueva tarjeta: <strong>${esc(c.nombre)}</strong> · cupo ${fmt(c.cupo)}${c.minMes>0?` · compras mínimas al mes ${fmt(c.minMes)}`:''}${c.congelado?' · ❄ congelada':''}`)
+  const lines=nc.map(c=>`${c.prestamo?'Nuevo préstamo':'Nueva tarjeta'}: <strong>${esc(c.nombre)}</strong> · ${c.prestamo?'debes '+fmt(c.consumo||0):'cupo '+fmt(c.cupo)}${c.minMes>0?` · compras mínimas al mes ${fmt(c.minMes)}`:''}${c.congelado?' · ❄ congelada':''}`)
+    .concat(nf.map(f=>`Nuevo pago fijo: <strong>${esc(f.nombre)}</strong> · ${fmt(f.monto)}${f.desde?' · desde '+mkLabel(f.desde):''}${f.hasta?' hasta '+mkLabel(f.hasta):''}`))
     .concat(nm.map(m=>`Nueva opción de ahorro: <strong>${esc(m.nombre)}</strong> · tienes ${fmt(m.saldo||0)}`))
     .concat(uc.map(u=>{const c=cuById(u.id);return `Saldo de <strong>${esc(c.nombre)}</strong>: debes ${fmt(u.consumo!=null?u.consumo:c.consumo)} de ${fmt(u.cupo||c.cupo)}`;}))
     .concat(uf.map(u=>`<strong>${esc(fjById(u.id).nombre)}</strong> desde ${mkLabel(u.mes)}: ${fmt(u.monto)}`))
@@ -654,6 +657,7 @@ async function importMovs(b){
     .concat(nuevos.map(x=>`${x.fecha.slice(8)}/${x.fecha.slice(5,7)} · ${esc(descMov(x)+(x.prestamoId&&!S.cfg.prestamos.some(k=>k.id===x.prestamoId)?((np.find(k=>k.id===x.prestamoId)||{}).persona||''):''))} · <strong>${fmt(x.monto)}</strong>`));
   confirmSheet('¿Agregar '+total+' cambio'+(total>1?'s':'')+'?',(b.nota?[esc(b.nota)]:[]).concat(lines),'Agregar',async()=>{
     nc.forEach(c=>{const y=Object.assign({consumo:0,meta:.3,congelado:false},c);recordSerie(y);S.cfg.cupos.push(y);});
+    if(nf.length){nf.forEach(f=>S.cfg.fijos.push(Object.assign({cat:'otros'},f)));persist('config',S.cfg);}
     nm.forEach(m=>S.cfg.metas.push(Object.assign({meta:0,saldo:0},m)));
     um.forEach(u=>Object.assign(metaById(u.id),u));
     np.forEach(x=>S.cfg.prestamos.push(Object.assign({pagado:0},x)));
@@ -947,7 +951,7 @@ function sheetMov(tipo){
   if(tipo==='gasto'){
     h+=`<label class="f">Categoría</label><div class="chips" id="mCats">${CATS.map(c=>`<button class="chip" data-c="${c.id}" aria-pressed="${draft.cat===c.id}">${c.e} ${c.n}</button>`).join('')}</div>
       <label class="f">¿Con qué pagaste?</label><div class="chips" id="mMed"><button class="chip" data-m="efectivo" aria-pressed="${draft.medio==='efectivo'}">Efectivo o débito</button>
-      ${cupos.map(c=>`<button class="chip ${c.congelado?'frozen':''}" data-m="${esc(c.id)}" aria-pressed="${draft.medio===c.id}">${c.congelado?'❄ ':''}${esc(c.nombre)}</button>`).join('')}</div>
+      ${cupos.filter(c=>!c.prestamo).map(c=>`<button class="chip ${c.congelado?'frozen':''}" data-m="${esc(c.id)}" aria-pressed="${draft.medio===c.id}">${c.congelado?'❄ ':''}${esc(c.nombre)}</button>`).join('')}</div>
       <label class="f">Tipo de gasto</label><div class="chips" id="mTipo">${TIPOS.map(t=>`<button class="chip" data-tp="${t.id}" aria-pressed="${draft.tipo===t.id}">${t.n}</button>`).join('')}</div>
       ${fuenteChips()}
       <label class="f" for="mNota">Nota (opcional)</label><input class="t" id="mNota" placeholder="Ej.: almuerzo con el equipo" value="${esc(draft.nota||'')}">`;
