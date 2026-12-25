@@ -195,7 +195,7 @@ const CATS=[
  {id:'regalos',n:'Regalos',e:'🎁'},{id:'formacion',n:'Formación y trabajo',e:'📚'},{id:'suscripciones',n:'Suscripciones',e:'📱'},
  {id:'carlos',n:'Pagos por Carlos',e:'🤝'},{id:'imprevistos',n:'Imprevistos',e:'⚡'},{id:'otros',n:'Otros',e:'•'}];
 const INGRESOS=['Sueldo','Prima','Transferencia de Carlos','Venta','Otro'];
-const VERSION='3.16 web · 24 dic 2026';
+const VERSION='3.17 web · 25 dic 2026';
 async function forzarActualizacion(){toast('Actualizando…');try{const rg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(rg)await rg.update();
   const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)));}catch(e){}location.replace(location.pathname+'?v='+Date.now());}
 function revisarVersion(){if(!navigator.onLine||location.protocol!=='https:')return;fetch('./index.html?v='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']*)'/);
@@ -417,7 +417,7 @@ function vInicio(){
     else if(c.falta<0)al.push(['warn',`Tu <strong>${esc(m.nombre)}</strong> venció el ${fCorta(m.vence)}. Cuando lo renueves, actualiza su saldo y la nueva fecha en Plan → Metas de ahorro.`]);});
   cfg.cupos.forEach(c=>{if(c.topeMes>0){const u=T.porCupo[c.id]||0;if(u>c.topeMes)al.push(['danger',`Te pasaste del tope mensual de <strong>${esc(c.nombre)}</strong> por ${fmt(u-c.topeMes)}.`]);else if(u>=c.topeMes*.8)al.push(['warn',`Llevas ${fmt(u)} de ${fmt(c.topeMes)} en <strong>${esc(c.nombre)}</strong> este mes.`]);}});
   if(S.mk===keyOf(today())){const hoy=today(),ult=new Date(+hoy.slice(0,4),+hoy.slice(5,7),0).getDate(),qd=ult-(+hoy.slice(8,10));
-    if(qd<=7)cfg.cupos.forEach(c=>{const u=T.porCupo[c.id]||0;if(c.minMes>0&&u<c.minMes)al.push(['warn',`Te faltan <strong>${fmt(c.minMes-u)}</strong> en compras con ${esc(c.nombre)} para no pagar cuota de manejo${c.cuotaManejo>0?` (${fmt(c.cuotaManejo)})`:''}. Úsala solo en gastos que ya ibas a hacer: comprar de más sale más caro que la cuota.`]);});}
+    cfg.cupos.forEach(c=>{if(!(c.minMes>0))return;const pc=c.corte>0&&S.mode==='local'?periodoCorte(c):null;if((pc?pc.faltan:qd)>7)return;const u=comprasMin(c);if(u<c.minMes)al.push(['warn',`${pc?`Tu corte es ${cuandoCorte(pc.faltan)} (${fCorta(pc.fin)}). `:''}Te faltan <strong>${fmt(c.minMes-u)}</strong> en compras con ${esc(c.nombre)} para no pagar cuota de manejo${c.cuotaManejo>0?` (${fmt(c.cuotaManejo)})`:''}. Úsala solo en gastos que ya ibas a hacer: comprar de más sale más caro que la cuota.`]);});}
   if(T.tarjeta>0) al.push(['warn',`Este mes ya sumaste <strong>${fmt(T.tarjeta)}</strong> en compras con tarjeta o crédito. Eso es deuda nueva.`]);
   CATS.forEach(c=>{const tope=cfg.topes[c.id];const g=T.porCat[c.id]||0;if(tope>0&&g>tope)al.push(['danger',`Te pasaste del tope de <strong>${c.n.toLowerCase()}</strong> por ${fmt(g-tope)}.`]);
     else if(tope>0&&g>=tope*.8)al.push(['warn',`Vas en el ${Math.round(g/tope*100)}% del tope de <strong>${c.n.toLowerCase()}</strong>. Te quedan ${fmt(tope-g)}.`]);});
@@ -458,8 +458,15 @@ function vInicio(){
 }
 const defFecha=()=>S.mk===keyOf(today())?today():S.mk.slice(2)+'-01';
 
-function minHTML(c){if(!(c.minMes>0))return '';const u=totals(S.month).porCupo[c.id]||0,f=Math.max(0,c.minMes-u),q=c.cuotaManejo>0?` de ${fmt(c.cuotaManejo)}`:'';
-  return `<div class="small" style="margin-top:8px;position:relative;z-index:1">Compras este mes: <b>${fmt(u)}</b> de ${fmt(c.minMes)} para no pagar cuota de manejo</div>${bar(u/c.minMes,'')}<div class="small muted" style="margin-top:4px;position:relative;z-index:1">${f>0?`Te faltan <b>${fmt(f)}</b>. Si no llegas, te cobran la cuota de manejo${q}.`:`✓ Meta cumplida: este mes no te cobran la cuota de manejo${q}.`}</div>`;}
+const diaCorte=(k,d)=>{const y=+k.slice(2,6),m=+k.slice(7,9),u=new Date(y,m,0).getDate();return k.slice(2)+'-'+String(Math.min(d,u)).padStart(2,'0')};
+function periodoCorte(c){const h=today();let k=keyOf(h);if(h>diaCorte(k,c.corte))k=addMonths(k,1);const fin=diaCorte(k,c.corte),ant=diaCorte(addMonths(k,-1),c.corte),i=new Date(+ant.slice(0,4),+ant.slice(5,7)-1,+ant.slice(8,10)+1);
+  return {ini:i.getFullYear()+'-'+String(i.getMonth()+1).padStart(2,'0')+'-'+String(i.getDate()).padStart(2,'0'),fin,faltan:diasEntre(h,fin)};}
+function comprasMin(c){if(!(c.corte>0)||S.mode!=='local')return totals(S.month).porCupo[c.id]||0;const p=periodoCorte(c);let u=0;
+  [...new Set([keyOf(p.ini),keyOf(p.fin)])].forEach(k=>{const m=k===S.mk?S.month:LS.get(k);((m&&m.items)||[]).forEach(x=>{if(x.t==='gasto'&&x.medio===c.id&&x.fecha>=p.ini&&x.fecha<=p.fin)u+=x.monto;});});return u;}
+const cuandoCorte=n=>n===0?'hoy':n===1?'mañana':'en '+n+' días';
+function corteHTML(c){if(!(c.corte>0))return '';const p=periodoCorte(c);return `<div class="small muted" style="margin-top:4px;position:relative;z-index:1">📅 Corte: día ${c.corte} de cada mes · próximo ${fCorta(p.fin)} (${cuandoCorte(p.faltan)})</div>`;}
+function minHTML(c){if(!(c.minMes>0))return '';const pc=c.corte>0&&S.mode==='local'?periodoCorte(c):null,u=comprasMin(c),f=Math.max(0,c.minMes-u),q=c.cuotaManejo>0?` de ${fmt(c.cuotaManejo)}`:'';
+  return `<div class="small" style="margin-top:8px;position:relative;z-index:1">${pc?`Compras del ${fCorta(pc.ini)} al ${fCorta(pc.fin)}`:'Compras este mes'}: <b>${fmt(u)}</b> de ${fmt(c.minMes)} para no pagar cuota de manejo</div>${bar(u/c.minMes,'')}<div class="small muted" style="margin-top:4px;position:relative;z-index:1">${f>0?`Te faltan <b>${fmt(f)}</b>. Si no llegas, te cobran la cuota de manejo${q}.`:`✓ Meta cumplida: en este periodo no te cobran la cuota de manejo${q}.`}</div>`;}
 function vCupos(){
   const cfg=S.cfg; let h=`<div class="hero"><p class="lead">Lo que debes en cada tarjeta y crédito</p></div><div class="list">`;
   if(!cfg.cupos.length) h+=`<div class="card empty">Aún no tienes cupos. Agrega tus tarjetas y créditos para que la app te avise antes de usarlos.</div>`;
@@ -471,6 +478,7 @@ function vCupos(){
       <div class="row small"><span>Debes <b>${fmt(c.consumo)}</b> de ${fmt(c.cupo)}</span><span class="muted">${Math.round(s.p*100)}%</span></div>
       ${c.prestamo?'':`<div class="small muted" style="margin-top:4px">Disponible: ${fmt(c.cupo-c.consumo)}</div>`}
       ${c.topeMes>0?(()=>{const u=totals(S.month).porCupo[c.id]||0;return `<div class="small" style="margin-top:8px;position:relative;z-index:1">Compras este mes: <b>${fmt(u)}</b> de tu tope de ${fmt(c.topeMes)}</div>${bar(u/c.topeMes,u>c.topeMes?'danger':u>=c.topeMes*.8?'warn':'')}`})():''}
+      ${corteHTML(c)}
       ${minHTML(c)}
       ${(c.serie&&c.serie.length)?`<div style="position:relative;z-index:1;margin-top:12px"><div class="small"><b>Tu progreso</b> · <span class="muted">${progTxt(c)}</span></div><div class="chartbox" style="height:170px"><canvas id="cc-${i}" aria-label="Progreso de la deuda en ${esc(c.nombre)}"></canvas></div></div>`:''}
       ${c.congelado?`<div class="alert ice" style="position:relative;z-index:1"><p>${faltaMeta(c)>0?`Para descongelarla, baja la deuda al ${Math.round(metaOf(c)*100)}% del cupo: te faltan <strong>${fmt(faltaMeta(c))}</strong> por pagar.`:`Ya bajaste del ${Math.round(metaOf(c)*100)}%. Puedes descongelarla si la necesitas.`}</p></div>`:''}
@@ -646,7 +654,7 @@ async function importMovs(b){
   const lines=nc.map(c=>`${c.prestamo?'Nuevo préstamo':'Nueva tarjeta'}: <strong>${esc(c.nombre)}</strong> · ${c.prestamo?'debes '+fmt(c.consumo||0):'cupo '+fmt(c.cupo)}${c.minMes>0?` · compras mínimas al mes ${fmt(c.minMes)}`:''}${c.congelado?' · ❄ congelada':''}`)
     .concat(nf.map(f=>`Nuevo pago fijo: <strong>${esc(f.nombre)}</strong> · ${fmt(f.monto)}${f.desde?' · desde '+mkLabel(f.desde):''}${f.hasta?' hasta '+mkLabel(f.hasta):''}`))
     .concat(nm.map(m=>`Nueva opción de ahorro: <strong>${esc(m.nombre)}</strong> · tienes ${fmt(m.saldo||0)}`))
-    .concat(uc.map(u=>{const c=cuById(u.id);return `Saldo de <strong>${esc(c.nombre)}</strong>: debes ${fmt(u.consumo!=null?u.consumo:c.consumo)} de ${fmt(u.cupo||c.cupo)}`;}))
+    .concat(uc.map(u=>{const c=cuById(u.id);if(u.corte&&u.consumo==null)return `Corte de <strong>${esc(c.nombre)}</strong>: día ${u.corte} de cada mes`;return `Saldo de <strong>${esc(c.nombre)}</strong>: debes ${fmt(u.consumo!=null?u.consumo:c.consumo)} de ${fmt(u.cupo||c.cupo)}`;}))
     .concat(uf.map(u=>`<strong>${esc(fjById(u.id).nombre)}</strong> desde ${mkLabel(u.mes)}: ${fmt(u.monto)}`))
     .concat(upl?[`Plan de deudas: cuotas e intereses del extracto`]:[])
     .concat(an.map(([mk,id,v])=>`Abono anticipado a <strong>${esc(fjById(id).nombre)}</strong> de ${mkLabel(mk)}: ${fmt(v)}`))
@@ -1184,6 +1192,7 @@ function sheetCupo(i){
     <label class="f" for="cC">Cupo total</label><input class="t num" id="cC" inputmode="numeric" value="${c.cupo?c.cupo.toLocaleString('es-CO'):''}">
     <label class="f" for="cD">Lo que debes hoy</label><input class="t num" id="cD" inputmode="numeric" value="${c.consumo?c.consumo.toLocaleString('es-CO'):''}">
     <label class="f" for="cT">Tope de compras al mes (opcional)</label><input class="t num" id="cT" inputmode="numeric" value="${c.topeMes?c.topeMes.toLocaleString('es-CO'):''}" placeholder="Sin tope">
+    <label class="f" for="cK">Día de corte (opcional)</label><input class="t num" id="cK" inputmode="numeric" value="${c.corte||''}" placeholder="Ej.: 17">
     <label class="f" for="cMin">Compras mínimas al mes para no pagar cuota de manejo (opcional)</label><input class="t num" id="cMin" inputmode="numeric" value="${c.minMes?c.minMes.toLocaleString('es-CO'):''}" placeholder="Sin mínimo">
     <label class="f" for="cQ">Valor de la cuota de manejo (opcional)</label><input class="t num" id="cQ" inputmode="numeric" value="${c.cuotaManejo?c.cuotaManejo.toLocaleString('es-CO'):''}">
     <label class="f" for="cM">Meta para descongelar (% del cupo)</label><input class="t num" id="cM" inputmode="numeric" value="${Math.round(metaOf(c)*100)}">
@@ -1193,7 +1202,7 @@ function sheetCupo(i){
     document.getElementById('cSave').onclick=()=>{const n=document.getElementById('cN').value.trim(),cupo=parseMoney(document.getElementById('cC').value);
       if(!n||!cupo){document.getElementById('cErr').textContent='Escribe el nombre y el cupo total.';return}
       const nc={...c,nombre:n.slice(0,40),uso:document.getElementById('cU').value.trim().slice(0,40),cupo,consumo:parseMoney(document.getElementById('cD').value),
-        meta:Math.min(100,Math.max(0,parseMoney(document.getElementById('cM').value)))/100,topeMes:parseMoney(document.getElementById('cT').value),minMes:parseMoney(document.getElementById('cMin').value),cuotaManejo:parseMoney(document.getElementById('cQ').value)};
+        meta:Math.min(100,Math.max(0,parseMoney(document.getElementById('cM').value)))/100,topeMes:parseMoney(document.getElementById('cT').value),corte:Math.min(31,Math.max(0,parseMoney(document.getElementById('cK').value))),minMes:parseMoney(document.getElementById('cMin').value),cuotaManejo:parseMoney(document.getElementById('cQ').value)};
       if(i>=0)S.cfg.cupos[i]=nc; else {nc.id='c'+uid8();S.cfg.cupos.push(nc);}
       if(nc.consumo!==c.consumo||i<0)recordSerie(nc);
       persist('config',S.cfg);closeSheet();render();toast('Cupo guardado.');};
