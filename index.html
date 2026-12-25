@@ -195,7 +195,7 @@ const CATS=[
  {id:'regalos',n:'Regalos',e:'🎁'},{id:'formacion',n:'Formación y trabajo',e:'📚'},{id:'suscripciones',n:'Suscripciones',e:'📱'},
  {id:'carlos',n:'Pagos por Carlos',e:'🤝'},{id:'imprevistos',n:'Imprevistos',e:'⚡'},{id:'otros',n:'Otros',e:'•'}];
 const INGRESOS=['Sueldo','Prima','Transferencia de Carlos','Venta','Otro'];
-const VERSION='3.15 web · 24 dic 2026';
+const VERSION='3.16 web · 24 dic 2026';
 async function forzarActualizacion(){toast('Actualizando…');try{const rg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(rg)await rg.update();
   const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)));}catch(e){}location.replace(location.pathname+'?v='+Date.now());}
 function revisarVersion(){if(!navigator.onLine||location.protocol!=='https:')return;fetch('./index.html?v='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']*)'/);
@@ -365,6 +365,9 @@ function vInicio(){
       h+=`<div class="item"><div class="grow"><div>${f.cupoId?'💳':catById(f.cat).e} ${esc(f.nombre)}</div><div class="small muted">${fmt(fm)}${det?' · '+det:''}</div></div>
         ${pg>=fm?(pr>0?`<span class="paid">✓ Pagado</span>`:`<span class="paid ab">✓ Abonado</span>`):`<button class="btn" data-fpay="${esc(f.id)}">${pg>0?'Pagar resto':'Marcar pagado'}</button>`}</div>`;});
     h+=`</div></section>`;}
+  // sueldo
+  {const its=(S.month&&S.month.items)||[],su=its.filter(x=>x.t==='ingreso'&&(!x.concepto||x.concepto==='Sueldo')).reduce((a,x)=>a+x.monto,0),us=its.filter(conSueldo),pd=us.filter(x=>x.t==='pago').reduce((a,x)=>a+x.monto,0),ga=us.filter(x=>x.t==='gasto').reduce((a,x)=>a+x.monto,0);
+   if(su>0||pd+ga>0)h+=`<section class="block"><h2>Lo que pagaste con el sueldo</h2><div class="card"><div class="row"><span>Deudas y tarjetas</span><b>${fmt(pd)}</b></div><div class="row"><span>Gastos en efectivo o débito</span><b>${fmt(ga)}</b></div><div class="row small muted" style="margin-top:6px"><span>Total</span><span>${fmt(pd+ga)}${su>0?' de '+fmt(su):''}</span></div>${su>0?bar((pd+ga)/su,pd+ga>su?'danger':''):''}</div></section>`;}
   // ingresos extra
   if(T.extras.length){h+=`<section class="block"><h2>Ingresos extra del mes</h2><div class="card">`;
     T.extras.forEach(x=>{const u=T.usoFuente['ing:'+x.id]||0,q=x.monto-u;
@@ -558,23 +561,25 @@ function vHist(){
   if(!it.length) h+=`<div class="empty">No hay movimientos en este mes.</div>`;
   it.forEach(x=>{let tit,sub,cls='';
     if(x.t==='ingreso'){tit=esc(x.concepto||'Ingreso');sub='Ingreso';cls='in'}
-    else if(x.t==='pago'){const c=S.cfg.cupos.find(c=>c.id===x.cupoId);tit='Pago a '+esc(c?c.nombre:(x.nota||'deuda'));sub='Pago de deuda'}
+    else if(x.t==='pago'){const c=S.cfg.cupos.find(c=>c.id===x.cupoId);tit='Pago a '+esc(c?c.nombre:(x.nota||'deuda'));sub='Pago de deuda'+(c&&x.nota?' · '+esc(x.nota):'')}
     else if(x.t==='recibido'||x.t==='devuelto'){const dd=S.cfg.deudasP.find(k=>k.id===x.deudaId)||deCupo(x);tit=(x.t==='recibido'?'Me prestó ':'Le devolví a ')+esc(dd?dd.persona:'');sub=x.t==='recibido'?'Préstamo recibido':'Devolución';cls=x.t==='recibido'?'in':''}
     else if(x.t==='prestamo'||x.t==='abono'){const pr=S.cfg.prestamos.find(k=>k.id===x.prestamoId);tit=(x.t==='prestamo'?'Préstamo a ':'Abono de ')+esc(pr?pr.persona:'');sub=x.t==='prestamo'?'Préstamo':'Te devolvieron';cls=x.t==='abono'?'in':''}
     else if(x.t==='ahorro'){const mt=metaById(x.metaId);tit=(x.dir==='retiro'?'Sacado de ':'Ahorro para ')+esc(mt?mt.nombre:'la meta');sub='Ahorro';cls=x.dir==='retiro'?'in':''}
     else{const c=catById(x.cat);tit=c.e+' '+(x.nota?esc(x.nota):c.n)+(x.tipo?`<span class="tag ${x.tipo}">${TIPOS.find(t=>t.id===x.tipo).n}</span>`:'');const cu=S.cfg.cupos.find(k=>k.id===x.medio);sub=c.n+' · '+(cu?esc(cu.nombre):'Efectivo o débito')}
     if(String(x.fuente||'').startsWith('meta:')){const mt=metaById(x.fuente.slice(5));sub+=' · pagado con '+esc(mt?mt.nombre:'meta')}
     else if(String(x.fuente||'').startsWith('ing:')){const ig=(S.month.items||[]).find(i=>i.id===x.fuente.slice(4));sub+=' · de '+esc(ig?ig.concepto:'ingreso extra')}
+    else if(conSueldo(x))sub+=' · con el sueldo';
     if(x.hist)sub+=' · del Excel';
     const d=x.fecha.slice(8)+'/'+x.fecha.slice(5,7);
     h+=`<div class="item"><div class="grow"><div>${tit}</div><div class="small muted">${d} · ${sub}</div></div><span class="amt ${cls}">${x.t==='ingreso'||x.t==='abono'||x.t==='recibido'||(x.t==='ahorro'&&x.dir==='retiro')?'+':''}${fmt(x.monto)}</span>
-      ${x.t==='gasto'?`<button class="del" aria-label="Editar categoría" title="Editar" data-edm="${esc(x.id)}">✎</button><button class="del" aria-label="Repetir hoy" title="Repetir hoy" data-again="${esc(x.id)}">↻</button>`:''}<button class="del" aria-label="Borrar movimiento" data-del="${esc(x.id)}">✕</button></div>`;});
+      ${x.t==='pago'&&!String(x.fuente||'').startsWith('meta:')?`<button class="del" aria-label="Cambiar con qué plata se pagó" title="¿Con qué plata?" data-fup="${esc(x.id)}">✎</button>`:''}${x.t==='gasto'?`<button class="del" aria-label="Editar categoría" title="Editar" data-edm="${esc(x.id)}">✎</button><button class="del" aria-label="Repetir hoy" title="Repetir hoy" data-again="${esc(x.id)}">↻</button>`:''}<button class="del" aria-label="Borrar movimiento" data-del="${esc(x.id)}">✕</button></div>`;});
   h+=`</div>`;
   if(S.downloads&&it.length) h+=`<div style="margin-top:14px"><button class="btn block" id="csv">Descargar este mes para Excel (CSV)</button></div>`;
   main.innerHTML=h;
   main.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{const x=S.month.items.find(i=>i.id===b.dataset.del);if(!x)return;
     confirmSheet('¿Borrar este movimiento?',[`${fmt(x.monto)} del ${x.fecha.slice(8)}/${x.fecha.slice(5,7)}.`+(x.t!=='ingreso'&&(x.t==='pago'||x.medio!=='efectivo')?' También se ajusta la deuda de la tarjeta.':'')],'Borrar',()=>delItem(x));});
   const csv=document.getElementById('csv'); if(csv) csv.onclick=exportCSV;
+  main.querySelectorAll('[data-fup]').forEach(b=>b.onclick=()=>sheetFuentePago(b.dataset.fup));
   main.querySelectorAll('[data-edm]').forEach(b=>b.onclick=()=>sheetEditMov(b.dataset.edm));
   main.querySelectorAll('[data-again]').forEach(b=>b.onclick=()=>{const o=S.month.items.find(i=>i.id===b.dataset.again);if(!o)return;
     draft={t:'gasto',cat:o.cat,medio:o.medio,nota:o.nota,monto:o.monto,tipo:o.tipo,fecha:defFecha()};sheetMov('gasto');});
@@ -1026,6 +1031,14 @@ function checkAndSave(x){
     else doSave();
   };
   finish();
+}
+const conSueldo=x=>!x.fuente&&!x.hist&&(x.t==='pago'||(x.t==='gasto'&&x.medio==='efectivo'));
+function sheetFuentePago(id){
+  const it=S.month.items.find(i=>i.id===id);if(!it)return;let fu=it.fuente||'sueldo';
+  openSheet(`<h3>¿Con qué plata pagaste?</h3><p class="small muted" style="margin-top:0">${esc(descMov(it))} · ${fmt(it.monto)} · ${it.fecha.slice(8)}/${it.fecha.slice(5,7)}</p>${fuenteChipsHTML('pFu',fu,it.id)||'<p class="small">Sueldo. No tienes ingresos extra registrados este mes.</p>'}
+    <div style="margin-top:14px"><button class="btn primary block" id="pSave">Guardar</button></div>`,()=>{
+    bindFuente('pFu',v=>{fu=v;});
+    document.getElementById('pSave').onclick=()=>{if(fu==='sueldo')delete it.fuente;else it.fuente=fu;persist(S.mk,S.month);closeSheet();render();toast('Pago actualizado.');};});
 }
 function sheetEditMov(id){
   const it=S.month.items.find(i=>i.id===id);if(!it)return;let cat=it.cat,tipo=it.tipo||'',fu=it.fuente||'sueldo';const conFu=it.t!=='ingreso'&&!String(fu).startsWith('meta:');
