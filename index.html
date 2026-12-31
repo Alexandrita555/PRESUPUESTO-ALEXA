@@ -195,7 +195,7 @@ const CATS=[
  {id:'regalos',n:'Regalos',e:'🎁'},{id:'formacion',n:'Formación y trabajo',e:'📚'},{id:'suscripciones',n:'Suscripciones',e:'📱'},
  {id:'carlos',n:'Pagos por Carlos',e:'🤝'},{id:'imprevistos',n:'Imprevistos',e:'⚡'},{id:'otros',n:'Otros',e:'•'}];
 const INGRESOS=['Sueldo','Prima','Transferencia de Carlos','Venta','Otro'];
-const VERSION='3.19 web · 31 dic 2026';
+const VERSION='3.20 web · 31 dic 2026';
 async function forzarActualizacion(){toast('Actualizando…');try{const rg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(rg)await rg.update();
   const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)));}catch(e){}location.replace(location.pathname+'?v='+Date.now());}
 function revisarVersion(){if(!navigator.onLine||location.protocol!=='https:')return;fetch('./index.html?v='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']*)'/);
@@ -204,6 +204,7 @@ function revisarVersion(){if(!navigator.onLine||location.protocol!=='https:')ret
 const arrCfg=()=>Object.assign({on:true,desde:'m-2026-11',inicial:0},(S.cfg&&S.cfg.arr)||{});
 async function carryFor(mk){const a=arrCfg(),aj=a.ajustes||{};if(!a.on||mk<a.desde)return 0;let c=a.inicial||0,k=a.desde,n=0;
   while(k<mk&&n<60){if(aj[k]!=null)c=aj[k];c+=totals(await readMonth(k)).disp;k=addMonths(k,1);n++;}if(aj[mk]!=null)c=aj[mk];return c;}
+const esReal=mk=>{const a=arrCfg();return !!(a.real&&a.real[mk]!=null&&(a.ajustes||{})[mk]!=null)};
 function sheetCarry(){const a=arrCfg(),aj=a.ajustes||{},mk=S.mk,cur=(S.carry&&S.carry.mk===mk)?S.carry.v:0;let sg=cur<0?-1:1;
   openSheet(`<h3>Saldo que pasó de ${mkLabel(addMonths(mk,-1))}</h3><p class="small muted" style="margin-top:0">Escribe lo que realmente te quedó (o te faltó) al empezar ${mkLabel(mk)}. Los meses siguientes se recalculan desde este valor.</p>
     <label class="f" for="cyM">Valor</label><input class="t money" id="cyM" inputmode="numeric" value="${cur?Math.abs(cur).toLocaleString('es-CO'):''}" placeholder="$0">
@@ -212,7 +213,7 @@ function sheetCarry(){const a=arrCfg(),aj=a.ajustes||{},mk=S.mk,cur=(S.carry&&S.
     ${aj[mk]!=null||mk===a.desde?`<div style="margin-top:8px"><button class="btn ghost block" id="cyAuto">${mk===a.desde?'Dejar en $0':'Volver al cálculo automático'}</button></div>`:''}`,()=>{
     moneyInput(document.getElementById('cyM'));
     sb.querySelectorAll('#cySg .chip').forEach(b=>b.onclick=()=>{sg=+b.dataset.s;sb.querySelectorAll('#cySg .chip').forEach(o=>o.setAttribute('aria-pressed',o===b));});
-    const save=v=>{const na=Object.assign({},a);na.ajustes=Object.assign({},aj);
+    const save=v=>{const na=Object.assign({},a);na.real=Object.assign({},a.real||{});delete na.real[mk];na.ajustes=Object.assign({},aj);
       if(mk===a.desde){na.inicial=v==null?0:v;delete na.ajustes[mk];}else if(v==null)delete na.ajustes[mk];else na.ajustes[mk]=v;
       S.cfg.arr=na;S.carry=null;persist('config',S.cfg);closeSheet();render();toast('Saldo actualizado.');};
     document.getElementById('cySave').onclick=()=>save(sg*parseMoney(document.getElementById('cyM').value));
@@ -345,12 +346,12 @@ function vInicio(){
     h+=`<div class="card" style="margin-top:16px"><b>¿Vienes de la versión de Claude?</b><p class="small muted">Trae todos tus datos importando el respaldo que descargaste allá.</p><button class="btn primary block" id="firstImp">Importar respaldo</button><input type="file" id="firstFile" accept=".json,application/json" hidden></div>`;
   h+=`<div class="hero"><p class="lead">${T.ing||carry?'Te queda disponible este mes':'Registra tus ingresos del mes para ver cuánto te queda'}</p>
     <p class="big num ${dispT<0?'neg':''}">${fmt(dispT)}</p>
-    ${arrCfg().on&&S.mk>=arrCfg().desde?`<p class="sub">${carry>0?`Incluye <b class="num">${fmt(carry)}</b> que te quedó de ${mPrev}`:carry<0?`Incluye <b class="num" style="color:var(--danger)">${fmt(carry)}</b> que te faltó en ${mPrev}`:`Saldo de ${mPrev}: $0`}${(arrCfg().ajustes||{})[S.mk]!=null?' (ajustado)':''} <button class="btn ghost" id="cyEdit" style="min-height:30px;padding:2px 8px;font-size:.8rem">Editar</button></p>`:''}
+    ${arrCfg().on&&S.mk>=arrCfg().desde?`<p class="sub">${esReal(S.mk)?`Ajustado a tu saldo real: <b class="num">${fmt(carry)}</b>`:carry>0?`Incluye <b class="num">${fmt(carry)}</b> que te quedó de ${mPrev}`:carry<0?`Incluye <b class="num" style="color:var(--danger)">${fmt(carry)}</b> que te faltó en ${mPrev}`:`Saldo de ${mPrev}: $0`}${(arrCfg().ajustes||{})[S.mk]!=null&&!esReal(S.mk)?' (ajustado)':''} <button class="btn ghost" id="cyEdit" style="min-height:30px;padding:2px 8px;font-size:.8rem">Editar</button></p>`:''}
     ${pend>0?`<p class="sub">Después de los pagos fijos pendientes te quedarían <b class="num" style="color:${dispT-pend<0?'var(--danger)':'var(--ink)'}">${fmt(dispT-pend)}</b></p>`:''}
     <div class="trio"><div><small>Ingresos</small><b>${fmt(T.ing)}</b></div><div><small>Gastado</small><b>${fmt(T.gas)}</b></div><div><small>Pagado a deudas</small><b>${fmt(T.pag)}</b></div><div><small>${T.ah<0?'Sacado del ahorro':'Ahorrado'}</small><b>${fmt(Math.abs(T.ah))}</b></div></div></div>`;
   if(recs.length&&S.mk===keyOf(today()))h+=`<section class="block" style="margin-top:12px"><h2>Repetir con un toque</h2><div class="rep">${recs.map((r,i)=>`<button class="chip" data-rep="${i}">${catById(r.cat).e} ${esc(r.nota||catById(r.cat).n)} · ${fmt(r.monto)}</button>`).join('')}</div></section>`;
   // visual de lo que va quedando
-  {const segs=[['Gastos',T.cash,'--c1'],['Pagos a deudas',T.pag,'--c2'],['Ahorro',Math.max(0,T.ah),'--c3'],['Fijos por pagar',pend,'--c4']].concat(T.prest>0?[['Préstamos dados',T.prest,'--c6']]:[]).concat(T.devol>0?[['Devoluciones',T.devol,'--c2']]:[]).concat(carry<0?[['Faltó del mes anterior',-carry,'--c2']]:[]);
+  {const segs=[['Gastos',T.cash,'--c1'],['Pagos a deudas',T.pag,'--c2'],['Ahorro',Math.max(0,T.ah),'--c3'],['Fijos por pagar',pend,'--c4']].concat(T.prest>0?[['Préstamos dados',T.prest,'--c6']]:[]).concat(T.devol>0?[['Devoluciones',T.devol,'--c2']]:[]).concat(carry<0?[[esReal(S.mk)?'Ajuste a saldo real':'Faltó del mes anterior',-carry,'--c2']]:[]);
    const ent=T.ing+T.abono+T.recib+Math.max(0,carry), usado=segs.reduce((a,x)=>a+x[1],0), libre=ent-usado, tot=Math.max(ent,usado);
    if(tot>0){h+=`<section class="block"><h2>Así va tu plata del mes</h2><div class="card"><div class="money" role="img" aria-label="Distribución del dinero del mes">`+
      segs.concat(libre>0?[['Libre',libre,'--c5']]:[]).filter(x=>x[1]>0).map(x=>`<i style="width:${(x[1]/tot*100).toFixed(2)}%;background:var(${x[2]})"></i>`).join('')+`</div><div class="legend">`+
@@ -625,6 +626,11 @@ function deCupo(x){const c=x.cupoId&&S.cfg.cupos.find(k=>k.id===x.cupoId);return
 function descMov(x){if(x.t==='ingreso')return x.concepto||'Ingreso';if(x.t==='recibido'||x.t==='devuelto'){const dd=S.cfg.deudasP.find(k=>k.id===x.deudaId)||deCupo(x);return (x.t==='recibido'?'Me prestó ':'Le devolví a ')+(dd?dd.persona:'')}if(x.t==='prestamo'||x.t==='abono'){const pr=S.cfg.prestamos.find(k=>k.id===x.prestamoId);return (x.t==='prestamo'?'Préstamo a ':'Abono de ')+(pr?pr.persona:'')}if(x.t==='pago'){const c=S.cfg.cupos.find(c=>c.id===x.cupoId);return 'Pago a '+(c?c.nombre:(x.nota||'deuda'))}
   if(x.t==='ahorro'){const m=metaById(x.metaId);return (x.dir==='retiro'?'Sacado de ':'Ahorro para ')+(m?m.nombre:'meta')}return catById(x.cat).n+(x.nota?' · '+x.nota:'')}
 async function importMovs(b){
+  {const bm=u=>{const q=String(u.buscar||'').toLowerCase(),r=q?S.cfg.metas.filter(m=>m.nombre.toLowerCase().includes(q)):[];return r.length===1?r[0].id:null};
+   const act=(b.actualizarMetas||[]).map(u=>{if(!u||!u.buscar)return u;const y=Object.assign({},u);if(!y.id)y.id=bm(u);delete y.buscar;return y;}),nue=[];
+   (b.nuevasMetas||[]).forEach(m=>{if(!m||!m.buscar){nue.push(m);return}const id=S.cfg.metas.some(k=>k.id===m.id)?m.id:bm(m);if(id)act.push({id,saldo:m.saldo});else{const y=Object.assign({},m);delete y.buscar;nue.push(y);}});
+   b=Object.assign({},b,{actualizarMetas:act,nuevasMetas:nue});}
+  const pp=b.puntoPartida&&/^m-\d{4}-\d{2}$/.test(b.puntoPartida.mes||'')&&b.puntoPartida.disponible>=0&&(arrCfg().real||{})[b.puntoPartida.mes]!==b.puntoPartida.disponible?b.puntoPartida:null;
   const its=(b.items||[]).filter(x=>x&&x.id&&['gasto','ingreso','pago','ahorro','prestamo','abono','recibido','devuelto'].includes(x.t)&&x.monto>0&&/^\d{4}-\d{2}-\d{2}$/.test(x.fecha||''));
   const nc=(b.nuevosCupos||[]).filter(c=>c&&c.id&&c.nombre&&c.cupo>0&&!S.cfg.cupos.some(k=>k.id===c.id));
   const rc=[];for(const r of (b.reclasificar||[])){if(!r||!r.id||!/^m-\d{4}-\d{2}$/.test(r.mes||''))continue;const m=await readMonth(r.mes);const it=(m.items||[]).find(i=>i.id===r.id&&i.t==='gasto');
@@ -652,7 +658,7 @@ async function importMovs(b){
   const mv=[];for(const x of (b.mover||[])){if(!x||!x.id||!x.t||!(x.monto>0)||!/^\d{4}-\d{2}-\d{2}$/.test(x.fecha||'')||!/^m-\d{4}-\d{2}$/.test(x.de||''))continue;
     const d=await readMonth(keyOf(x.fecha));if((d.items||[]).some(i=>i.id===x.id))continue;const a=await readMonth(x.de);mv.push({x,old:(a.items||[]).some(i=>i.id===x.id)});}
   const rl=its.filter(x=>x.compId&&x.compN&&!nuevos.includes(x)).filter(x=>{const c=ncm.find(k=>k.id===x.compId)||compById(x.compId);return c&&!(c.pagos||{})[x.compN];});
-  const total=nuevos.length+tf.length+mv.length+nf.length+nc.length+nm.length+um.length+np.length+rc.length+tp.length+pb.length+uc.length+uf.length+(upl?1:0)+an.length+nd.length+ncm.length+nsp.length+rl.length;
+  const total=nuevos.length+(pp?1:0)+tf.length+mv.length+nf.length+nc.length+nm.length+um.length+np.length+rc.length+tp.length+pb.length+uc.length+uf.length+(upl?1:0)+an.length+nd.length+ncm.length+nsp.length+rl.length;
   if(!total){toast('Estos cambios ya estaban en la app.');return}
   const lines=nc.map(c=>`${c.prestamo?'Nuevo préstamo':'Nueva tarjeta'}: <strong>${esc(c.nombre)}</strong> · ${c.prestamo?'debes '+fmt(c.consumo||0):'cupo '+fmt(c.cupo)}${c.minMes>0?` · compras mínimas al mes ${fmt(c.minMes)}`:''}${c.congelado?' · ❄ congelada':''}`)
     .concat(nf.map(f=>`Nuevo pago fijo: <strong>${esc(f.nombre)}</strong> · ${fmt(f.monto)}${f.desde?' · desde '+mkLabel(f.desde):''}${f.hasta?' hasta '+mkLabel(f.hasta):''}`))
@@ -660,10 +666,11 @@ async function importMovs(b){
     .concat(uc.map(u=>{const c=cuById(u.id);if(u.corte&&u.consumo==null)return `Corte de <strong>${esc(c.nombre)}</strong>: día ${u.corte} de cada mes`;return `Saldo de <strong>${esc(c.nombre)}</strong>: debes ${fmt(u.consumo!=null?u.consumo:c.consumo)} de ${fmt(u.cupo||c.cupo)}`;}))
     .concat(uf.map(u=>`<strong>${esc(fjById(u.id).nombre)}</strong> desde ${mkLabel(u.mes)}: ${fmt(u.monto)}`))
     .concat(upl?[`Plan de deudas: cuotas e intereses del extracto`]:[])
+    .concat(pp?[`Disponible de <strong>${mkLabel(pp.mes)}</strong> igual a tu saldo real: <strong>${fmt(pp.disponible)}</strong>`]:[])
     .concat(tf.map(u=>`<strong>${esc(fjById(u.id).nombre)}</strong>: ya no se cobra desde ${mkLabel(addMonths(u.hasta,1))}`))
     .concat(mv.map(({x})=>`${esc(descMov(x))} · <strong>${fmt(x.monto)}</strong> → cuenta en <strong>${mkLabel(keyOf(x.fecha))}</strong>`))
     .concat(an.map(([mk,id,v])=>v===0?`<strong>${esc(fjById(id).nombre)}</strong> de ${mkLabel(mk)}: deja de ser abono anticipado`:`Abono anticipado a <strong>${esc(fjById(id).nombre)}</strong> de ${mkLabel(mk)}: ${fmt(v)}`))
-    .concat(um.map(u=>`Actualizar <strong>${esc(u.nombre||metaById(u.id).nombre)}</strong>${u.moneda==='USD'?' · ahora se ve en dólares: '+fmtUSD(u.usd):''}`))
+    .concat(um.map(u=>`Actualizar <strong>${esc(u.nombre||metaById(u.id).nombre)}</strong>${u.moneda==='USD'?' · ahora se ve en dólares: '+fmtUSD(u.usd):u.saldo!=null?' · tienes '+fmt(u.saldo):''}`))
     .concat(rc.map(({r,it})=>`${it.fecha.slice(8)}/${it.fecha.slice(5,7)} · ${esc(it.nota||catById(it.cat).n)} · ${fmt(it.monto)} → pasa a <strong>${catById(r.cat||it.cat).n}</strong>`))
     .concat(tp.map(([k,v])=>`Tope mensual de <strong>${catById(k).n}</strong>: ${fmt(v)}`))
     .concat(nd.map(x=>`Yo debo: <strong>${esc(x.persona)}</strong>${x.nota?' ('+esc(x.nota)+')':''} · ${fmt(x.monto-(x.pagado||0))}${x.devolver?' · devolver antes del '+fCorta(x.devolver):''}`))
@@ -694,6 +701,8 @@ async function importMovs(b){
     for(const {x,old} of mv){const y=Object.assign({},x);delete y.de;if(!old){await addItem(y);continue}
       const a=await readMonth(x.de);a.items=(a.items||[]).filter(i=>i.id!==x.id);if(x.de===S.mk)S.month=a;persist(x.de,a);
       const k=keyOf(x.fecha),d=await readMonth(k);d.items=(d.items||[]).concat([y]);if(k===S.mk)S.month=d;persist(k,d);}
+    if(pp){const d=totals(await readMonth(pp.mes)).disp,a=arrCfg(),na=Object.assign({},a,{ajustes:Object.assign({},a.ajustes||{}),real:Object.assign({},a.real||{})});
+      na.ajustes[pp.mes]=pp.disponible-d;na.real[pp.mes]=pp.disponible;S.cfg.arr=na;S.carry=null;persist('config',S.cfg);}
     if(mv.length)S.carry=null;
     if(tf.length){tf.forEach(u=>{fjById(u.id).hasta=u.hasta;});persist('config',S.cfg);}
     uc.forEach(u=>{const c=cuById(u.id);Object.assign(c,u);recordSerie(c);});
